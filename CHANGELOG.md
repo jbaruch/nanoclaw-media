@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.81 — 2026-11-30
+
+- chore(deps): update all non-major dependencies (#109)
+
 ## 0.1.80 — 2026-11-18
 
 - chore(renovate): drop the major update approval gate (#108)
