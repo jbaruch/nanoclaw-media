@@ -54,8 +54,12 @@ class UploadError(Exception):
 
 class NoRedirect(HTTPRedirectHandler):
     # A redirect must never forward OAuth, media or the resumable session URL.
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+    def http_error_302(self, req, fp, code, msg, headers):
+        # Stop before urllib parses Location. The resumable state machine still
+        # receives 308 and its Range header as an ordinary status response.
+        raise HTTPError(req.full_url, code, "Redirect not followed", headers, fp)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
 def request(
@@ -74,6 +78,8 @@ def request(
     except HTTPError as exc:
         with exc:
             return exc.code, exc.headers, b""
+    except ValueError:
+        raise UploadError("The gateway request could not be constructed.") from None
 
 
 def api_call(
@@ -317,6 +323,12 @@ def main(argv: list[str] | None = None) -> int:
         proxies = getproxies()
         if not proxies.get("https") or proxy_bypass(HOST):
             raise UploadError("The OneCLI HTTPS proxy is required and must route the YouTube host.")
+        try:
+            proxy = urlsplit(proxies["https"])
+            if proxy.scheme not in ("http", "https") or not proxy.hostname or proxy.port == 0:
+                raise ValueError
+        except ValueError:
+            raise UploadError("The OneCLI HTTPS proxy address is invalid.") from None
         opener = build_opener(ProxyHandler(proxies), NoRedirect())
         with args.video.open("rb") as video, args.thumbnail.open("rb") as thumb:
             size = os.fstat(video.fileno()).st_size

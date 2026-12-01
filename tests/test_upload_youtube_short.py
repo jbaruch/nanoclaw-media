@@ -430,3 +430,30 @@ def test_ambiguous_repeat_does_not_create_another_session(cli, gateway, capsys):
     assert main(args) == 1
     assert "already recorded" in json.loads(capsys.readouterr().out)["error"]
     assert [method for method, *_ in calls] == ["POST"]
+
+
+def test_malformed_media_redirect_is_not_followed_or_disclosed(cli, gateway, capsys):
+    main, args = cli
+    replies, calls = gateway
+    replies.extend(
+        [
+            reply(Location=SESSION),
+            reply(307, Location="https://[session-marker.invalid/upload"),
+        ]
+    )
+    assert main(args) == 1
+    captured = capsys.readouterr()
+    assert "session-marker" not in captured.out + captured.err
+    assert "HTTP 307" in json.loads(captured.out)["error"]
+    assert [method for method, *_ in calls] == ["POST", "PUT"]
+
+
+def test_malformed_authenticated_proxy_is_not_disclosed(cli, gateway, monkeypatch, capsys):
+    main, args = cli
+    _, calls = gateway
+    monkeypatch.setenv("https_proxy", "https://fixture:proxy-secret-marker@[broken")
+    assert main(args) == 1
+    captured = capsys.readouterr()
+    assert "proxy-secret-marker" not in captured.out + captured.err
+    assert "proxy address is invalid" in json.loads(captured.out)["error"]
+    assert not calls
