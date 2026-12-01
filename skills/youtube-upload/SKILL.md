@@ -22,4 +22,8 @@ Exit 0 returns JSON with `id`, `privacyStatus`, and `publishAt`. Report the read
 The upload receipt is stored in the group's persistent workspace. Reuse the
 same video, thumbnail and metadata when checking a prior attempt. If the
 script reports an existing pending upload, reconcile it in Studio. See
-`state-schema.md` for the receipt contract.
+the receipt contract:
+
+```text
+skills/youtube-upload/state-schema.md
+```

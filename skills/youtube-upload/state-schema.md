@@ -7,7 +7,8 @@ It does not depend on temporary file paths.
 Schema 1 stores `schema_version`, `status` and `result`. An exclusive claim
 precedes session creation. A pending receipt carries the video ID once known.
 A complete receipt stores the verified video ID, privacy status and scheduled
-time. Matching completed requests return that result without a network write.
+time. Matching completed requests verify the saved ID and schedule with `videos.list`
+without a network write.
 
 An empty, unreadable, pending or unsupported receipt is a hold. Check
 YouTube Studio and OneCLI approvals before clearing a hold. Clear it only

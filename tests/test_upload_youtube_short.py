@@ -415,10 +415,15 @@ def test_successful_repeat_reuses_receipt(cli, gateway, capsys):
     )
     assert main(args) == 0
     first = json.loads(capsys.readouterr().out)
-    before = list(calls)
+    before = len(calls)
+    replies.append(readback())
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out) == first
-    assert calls == before
+    assert [method for method, *_ in calls[before:]] == ["GET"]
+    replies.append(reply(data={"items": []}))
+    assert main(args) == 1
+    assert json.loads(capsys.readouterr().out)["id"] == ID
+    assert [method for method, *_ in calls[before:]] == ["GET", "GET"]
 
 
 def test_ambiguous_repeat_does_not_create_another_session(cli, gateway, capsys):

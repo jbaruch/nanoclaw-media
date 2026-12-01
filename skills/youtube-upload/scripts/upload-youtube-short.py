@@ -199,31 +199,36 @@ def upload_video(
     raise AssertionError("Upload loop must return or fail")
 
 
+def read_schedule(opener: OpenerDirector, result: dict, publish_at: datetime) -> dict:
+    query = urlencode({"part": "status,processingDetails", "id": result["id"]})
+    _, body = api_call(opener, "videos.list", "GET", f"{ORIGIN}/youtube/v3/videos?{query}")
+    items = json_object(body, "videos.list").get("items")
+    if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
+        raise UploadError("videos.list did not return the uploaded video.")
+    item = items[0]
+    if item.get("id") != result["id"] or not isinstance(item.get("status"), dict):
+        raise UploadError("videos.list did not return status for the uploaded video.")
+    status = item["status"]
+    privacy = status.get("privacyStatus")
+    timestamp = status.get("publishAt")
+    try:
+        observed_time = datetime.fromisoformat(timestamp)
+    except (TypeError, ValueError):
+        observed_time = None
+    result["privacyStatus"] = privacy if privacy in ("private", "unlisted", "public") else None
+    result["publishAt"] = timestamp if observed_time is not None else None
+    if privacy != "private" or observed_time != publish_at:
+        raise UploadError("YouTube did not confirm the requested private schedule.")
+    return item
+
+
 def finish_video(
     opener: OpenerDirector, result: dict, publish_at: datetime, thumb: BinaryIO, thumb_type: str
 ) -> None:
-    query = urlencode({"part": "status,processingDetails", "id": result["id"]})
     for attempt in range(13):
         if attempt:
             sleep(10)
-        _, body = api_call(opener, "videos.list", "GET", f"{ORIGIN}/youtube/v3/videos?{query}")
-        items = json_object(body, "videos.list").get("items")
-        if not isinstance(items, list) or len(items) != 1 or not isinstance(items[0], dict):
-            raise UploadError("videos.list did not return the uploaded video.")
-        item = items[0]
-        if item.get("id") != result["id"] or not isinstance(item.get("status"), dict):
-            raise UploadError("videos.list did not return status for the uploaded video.")
-        status = item["status"]
-        privacy = status.get("privacyStatus")
-        timestamp = status.get("publishAt")
-        try:
-            observed_time = datetime.fromisoformat(timestamp)
-        except (TypeError, ValueError):
-            observed_time = None
-        result["privacyStatus"] = privacy if privacy in ("private", "unlisted", "public") else None
-        result["publishAt"] = timestamp if observed_time is not None else None
-        if privacy != "private" or observed_time != publish_at:
-            raise UploadError("YouTube did not confirm the requested private schedule.")
+        item = read_schedule(opener, result, publish_at)
         processing = item.get("processingDetails")
         processing_status = (
             processing.get("processingStatus") if isinstance(processing, dict) else None
@@ -357,12 +362,21 @@ def main(argv: list[str] | None = None) -> int:
                     if saved.get("schema_version") == 1:
                         recorded = saved.get("result")
                         if isinstance(recorded, dict):
-                            result.update(recorded)
-                        if saved.get("status") == "complete" and "id" in result:
-                            print(json.dumps(result))
-                            return 0
+                            video_id = recorded.get("id")
+                            if isinstance(video_id, str) and re.fullmatch(
+                                r"[A-Za-z0-9_-]+", video_id
+                            ):
+                                result["id"] = video_id
                 except (OSError, UploadError):
-                    pass
+                    saved = {}
+                if (
+                    saved.get("schema_version") == 1
+                    and saved.get("status") == "complete"
+                    and "id" in result
+                ):
+                    read_schedule(opener, result, publish_at)
+                    print(json.dumps(result))
+                    return 0
                 raise UploadError(
                     "An upload is already recorded. Reconcile it in YouTube Studio."
                 ) from None
