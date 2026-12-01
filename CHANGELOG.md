@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.82 — 2026-12-01
+
+- feat(youtube): upload and verify scheduled Shorts through OneCLI (#111)
+
 ## 0.1.81 — 2026-11-30
 
 - chore(deps): update all non-major dependencies (#109)
