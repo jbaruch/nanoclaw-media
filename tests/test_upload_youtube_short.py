@@ -40,6 +40,7 @@ def cli(monkeypatch, tmp_path):
 
     monkeypatch.setattr(script, "datetime", FrozenDateTime)
     monkeypatch.setattr(script, "sleep", lambda seconds: None)
+    monkeypatch.setattr(script, "RECEIPT_DIR", tmp_path / "receipts")
     video = tmp_path / "fixture.mp4"
     video.write_bytes(VIDEO)
     thumb = tmp_path / "fixture.jpg"
@@ -399,3 +400,33 @@ def test_rejects_past_or_ambiguous_publish_time_before_network(cli, gateway, tim
         main([*args[:-1], time])
     assert exc.value.code == 2
     assert not calls
+
+
+def test_successful_repeat_reuses_receipt(cli, gateway, capsys):
+    main, args = cli
+    replies, calls = gateway
+    replies.extend(
+        [
+            reply(Location=SESSION),
+            reply(201, {"id": ID}),
+            readback(),
+            reply(data={"items": [{"default": {"url": "https://fixture.invalid/thumbnail"}}]}),
+        ]
+    )
+    assert main(args) == 0
+    first = json.loads(capsys.readouterr().out)
+    before = list(calls)
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out) == first
+    assert calls == before
+
+
+def test_ambiguous_repeat_does_not_create_another_session(cli, gateway, capsys):
+    main, args = cli
+    replies, calls = gateway
+    replies.append(reply(502))
+    assert main(args) == 1
+    capsys.readouterr()
+    assert main(args) == 1
+    assert "already recorded" in json.loads(capsys.readouterr().out)["error"]
+    assert [method for method, *_ in calls] == ["POST"]

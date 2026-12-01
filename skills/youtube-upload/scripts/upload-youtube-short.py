@@ -16,6 +16,7 @@ The script never starts a second session to recover an interrupted upload.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -25,6 +26,7 @@ from email.message import Message
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import sleep
 from typing import BinaryIO
 from urllib.error import HTTPError
@@ -250,6 +252,32 @@ def finish_video(
         raise UploadError("YouTube did not confirm the thumbnail.")
 
 
+RECEIPT_DIR = Path("/workspace/group/youtube-upload-receipts")
+
+
+def operation_receipt(metadata: dict, video: BinaryIO, thumb: BinaryIO) -> Path:
+    key = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode())
+    for file in (video, thumb):
+        digest = hashlib.sha256()
+        while chunk := file.read(1024 * 1024):
+            digest.update(chunk)
+        key.update(digest.digest())
+        file.seek(0)
+    return RECEIPT_DIR / f"{key.hexdigest()}.json"
+
+
+def save_receipt(path: Path, status: str, result: dict) -> None:
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temporary:
+        pending = Path(temporary.name)
+        try:
+            json.dump({"schema_version": 1, "status": status, "result": result}, temporary)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+            os.replace(pending, path)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Upload and schedule one Short.", allow_abbrev=False
@@ -307,6 +335,29 @@ def main(argv: list[str] | None = None) -> int:
                     "selfDeclaredMadeForKids": False,
                 },
             }
+            receipt = operation_receipt(metadata, video, thumb)
+            receipt.parent.mkdir(mode=0o700, exist_ok=True)
+            try:
+                descriptor = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            except FileExistsError:
+                try:
+                    saved = json_object(receipt.read_bytes(), "Upload receipt")
+                    if saved.get("schema_version") == 1:
+                        recorded = saved.get("result")
+                        if isinstance(recorded, dict):
+                            result.update(recorded)
+                        if saved.get("status") == "complete" and "id" in result:
+                            print(json.dumps(result))
+                            return 0
+                except (OSError, UploadError):
+                    pass
+                raise UploadError(
+                    "An upload is already recorded. Reconcile it in YouTube Studio."
+                ) from None
+            os.close(descriptor)
+            # Claim before the first write to YouTube. An interrupted local write
+            # still leaves a claim that refuses another videos.insert.
+            save_receipt(receipt, "pending", result)
             headers, _ = api_call(
                 opener,
                 "videos.insert session creation",
@@ -321,9 +372,15 @@ def main(argv: list[str] | None = None) -> int:
             )
             session = session_url(headers.get_all("Location", []))
             result["id"] = upload_video(opener, session, video, size, publish_at)
+            save_receipt(receipt, "pending", result)
             finish_video(opener, result, publish_at, thumb, thumb_type)
+            save_receipt(receipt, "complete", result)
     except (OSError, UploadError) as exc:
-        message = str(exc) if isinstance(exc, UploadError) else "Could not read the input files."
+        message = (
+            str(exc)
+            if isinstance(exc, UploadError)
+            else "Could not read the input files or persist the upload receipt."
+        )
         if "id" in result:
             message += " Work on the existing video rather than running another upload."
         print(json.dumps({**result, "error": message}))

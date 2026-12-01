@@ -18,3 +18,8 @@ Gather the local video and JPEG/PNG thumbnail paths, title, description, tags, a
 Run `/home/node/.claude/skills/tessl__youtube-upload/scripts/upload-youtube-short.py` with Python 3. Pass `--video`, `--thumbnail`, `--title`, `--description`, one `--tag` per tag, and `--publish-at` as an RFC 3339 time with seconds. Pass the owner's values as literal arguments. OneCLI supplies OAuth and handles its existing approvals.
 
 Exit 0 returns JSON with `id`, `privacyStatus`, and `publishAt`. Report the read-back values as the API schedule, not as proof of public release. Exit 2 means the input was rejected. Exit 1 returns an `error` and any known video ID and last observed status. Report those values and stop. Do not rerun the uploader or switch to the Studio upload route after an uncertain or partial upload. Reconcile the OneCLI approval and any existing video in Studio first. Finish here.
+
+The upload receipt is stored in the group's persistent workspace. Reuse the
+same video, thumbnail and metadata when checking a prior attempt. If the
+script reports an existing pending upload, reconcile it in Studio. See
+`state-schema.md` for the receipt contract.
