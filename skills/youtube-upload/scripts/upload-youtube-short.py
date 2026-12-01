@@ -130,9 +130,12 @@ def session_url(locations: list[str]) -> str:
 
 
 def wait_to_resume(headers: Message, publish_at: datetime) -> None:
-    retry_after = headers.get("Retry-After")
-    if retry_after is None:
+    values = headers.get_all("Retry-After", [])
+    if not values:
         return
+    if len(values) != 1:
+        raise UploadError("YouTube returned multiple Retry-After values.")
+    retry_after = values[0]
     now = datetime.now(UTC)
     try:
         delay = (
@@ -326,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
             raise UploadError("The OneCLI HTTPS proxy is required and must route the YouTube host.")
         try:
             proxy = urlsplit(proxies["https"])
-            if proxy.scheme not in ("http", "https") or not proxy.hostname or proxy.port == 0:
+            if proxy.scheme != "http" or not proxy.hostname or proxy.port == 0:
                 raise ValueError
         except ValueError:
             raise UploadError("The OneCLI HTTPS proxy address is invalid.") from None

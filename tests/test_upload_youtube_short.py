@@ -481,3 +481,26 @@ def test_pending_receipt_keeps_video_id_after_schedule_time(cli, gateway, capsys
     assert main(args) == 1
     assert json.loads(capsys.readouterr().out)["id"] == ID
     assert len(calls) == count
+
+
+def test_rejects_https_proxy_before_connect(cli, gateway, capsys, monkeypatch):
+    main, args = cli
+    _, calls = gateway
+    monkeypatch.setenv("https_proxy", "https://fixture:unused@127.0.0.1:12345")
+    assert main(args) == 1
+    assert "proxy address is invalid" in json.loads(capsys.readouterr().out)["error"]
+    assert not calls
+
+
+def test_conflicting_retry_headers_do_not_resend(cli, gateway, capsys):
+    main, args = cli
+    replies, calls = gateway
+    replies.extend(
+        [
+            reply(Location=SESSION),
+            (308, {"Range": "bytes=0-3", "Retry-After": "0", "retry-after": "121"}, b""),
+        ]
+    )
+    assert main(args) == 1
+    assert "multiple Retry-After" in json.loads(capsys.readouterr().out)["error"]
+    assert [method for method, *_ in calls] == ["POST", "PUT"]
