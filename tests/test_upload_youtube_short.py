@@ -238,7 +238,7 @@ def test_resumes_only_unacknowledged_bytes_in_the_same_session(cli, gateway, rec
             *recovery,
             reply(201, {"id": ID}),
             readback(),
-            reply(data={"items": [{}]}),
+            reply(data={"items": [{"default": {"url": "https://fixture.invalid/thumbnail"}}]}),
         ]
     )
     assert main(args) == 0
@@ -262,7 +262,7 @@ def test_lost_completion_recovers_id_without_replaying_media(cli, gateway, capsy
             None,
             reply(201, {"id": ID}),
             readback(),
-            reply(data={"items": [{}]}),
+            reply(data={"items": [{"default": {"url": "https://fixture.invalid/thumbnail"}}]}),
         ]
     )
     assert main(args) == 0
@@ -340,8 +340,15 @@ def test_insert_success_is_not_schedule_confirmation(cli, gateway, capsys, obser
         ([readback(processing="failed")], PRIVATE),
         ([readback(processing="processing")] * 13, PRIVATE),
         ([readback(), reply(403)], PRIVATE),
+        ([readback(), reply(data={"items": [{}]})], PRIVATE),
     ],
-    ids=["wrong-video", "processing-failed", "processing-pending", "thumbnail-denied"],
+    ids=[
+        "wrong-video",
+        "processing-failed",
+        "processing-pending",
+        "thumbnail-denied",
+        "thumbnail-not-confirmed",
+    ],
 )
 def test_post_upload_failure_preserves_video_id(
     cli, gateway, capsys, last_replies, expected_status

@@ -217,7 +217,16 @@ def finish_video(
         **{"Content-Type": thumb_type, "Content-Length": str(os.fstat(thumb.fileno()).st_size)},
     )
     items = json_object(body, "thumbnails.set").get("items")
-    if not isinstance(items, list) or not items:
+    if not isinstance(items, list) or not any(
+        isinstance(item, dict)
+        and any(
+            isinstance(thumbnail, dict)
+            and isinstance(thumbnail.get("url"), str)
+            and thumbnail["url"].startswith("https://")
+            for thumbnail in item.values()
+        )
+        for item in items
+    ):
         raise UploadError("YouTube did not confirm the thumbnail.")
 
 
