@@ -462,3 +462,22 @@ def test_malformed_authenticated_proxy_is_not_disclosed(cli, gateway, monkeypatc
     assert "proxy-secret-marker" not in captured.out + captured.err
     assert "proxy address is invalid" in json.loads(captured.out)["error"]
     assert not calls
+
+
+def test_pending_receipt_keeps_video_id_after_schedule_time(cli, gateway, capsys, monkeypatch):
+    main, args = cli
+    replies, calls = gateway
+    replies.extend([reply(Location=SESSION), reply(201, {"id": ID}), reply(503)])
+    assert main(args) == 1
+    assert json.loads(capsys.readouterr().out)["id"] == ID
+    count = len(calls)
+
+    class AfterSchedule(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2020, 1, 3, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setitem(main.__globals__, "datetime", AfterSchedule)
+    assert main(args) == 1
+    assert json.loads(capsys.readouterr().out)["id"] == ID
+    assert len(calls) == count

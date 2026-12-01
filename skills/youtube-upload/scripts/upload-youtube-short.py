@@ -311,10 +311,6 @@ def main(argv: list[str] | None = None) -> int:
         publish_at = datetime.fromisoformat(args.publish_at).astimezone(UTC)
     except (ValueError, OverflowError):
         parser.error("--publish-at must be an RFC 3339 timestamp with seconds and a time zone")
-    if publish_at <= datetime.now(UTC):
-        parser.error(
-            "--publish-at must be in the future (YouTube publishes past times immediately)"
-        )
     if not args.title.strip() or any(not tag.strip() for tag in args.tag):
         parser.error("--title and each --tag must be nonempty")
     thumb_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}.get(
@@ -353,6 +349,11 @@ def main(argv: list[str] | None = None) -> int:
                 },
             }
             receipt = operation_receipt(metadata, video, thumb)
+            past_schedule = (
+                "--publish-at must be in the future (YouTube publishes past times immediately)"
+            )
+            if publish_at <= datetime.now(UTC) and not receipt.exists():
+                parser.error(past_schedule)
             receipt.parent.mkdir(mode=0o700, exist_ok=True)
             try:
                 descriptor = os.open(receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -381,6 +382,9 @@ def main(argv: list[str] | None = None) -> int:
                     "An upload is already recorded. Reconcile it in YouTube Studio."
                 ) from None
             os.close(descriptor)
+            if publish_at <= datetime.now(UTC):
+                receipt.unlink()
+                parser.error(past_schedule)
             # Claim before the first write to YouTube. An interrupted local write
             # still leaves a claim that refuses another videos.insert.
             save_receipt(receipt, "pending", result)
