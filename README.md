@@ -70,6 +70,7 @@ Owner-uploaded files degrade gracefully when absent (ladder-fallback). Intra-clu
 | [trakt-watch-history](skills/trakt-watch-history/SKILL.md) | Fetches Trakt.tv watch history (shows, movies, ratings) for analysis and recommendation workflows. |
 | [check-watchlist](skills/check-watchlist/SKILL.md) | Nightly check (cron `30 9 * * *`) of tracked shows in `watchlist.json`; Telegram notification when any have been released. |
 | [youtube-comment-check](skills/youtube-comment-check/SKILL.md) | Weekly fetch (cron `45 10 * * 0`) of new comments on the owner's YouTube channel; per-video summary when new comments appear, silent otherwise. |
+| [youtube-upload](skills/youtube-upload/SKILL.md) | Owner-authorized Short upload and schedule read-back through OneCLI OAuth. YouTube Studio remains the scheduling fallback until the prerequisites in [Media #110](https://github.com/jbaruch/nanoclaw-media/issues/110) are verified. |
 | [audible-backup](skills/audible-backup/SKILL.md) | Backs up new Audible purchases, decrypts to M4B, and appends to `books-library.csv`. |
 
 ## Status
