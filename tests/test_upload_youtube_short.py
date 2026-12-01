@@ -226,8 +226,12 @@ def test_refuses_unsafe_session_before_sending_bytes(cli, gateway, capsys, locat
 
 @pytest.mark.parametrize(
     "recovery",
-    [[reply(308, Range="bytes=0-3")], [reply(503), reply(308, Range="bytes=0-3")]],
-    ids=["partial", "probe-partial"],
+    [
+        [reply(308, Range="bytes=0-3")],
+        [reply(503), reply(308, Range="bytes=0-3")],
+        [reply(308, Range="bytes=0-3", **{"Retry-After": "10"})],
+    ],
+    ids=["partial", "probe-partial", "partial-with-delay"],
 )
 def test_resumes_only_unacknowledged_bytes_in_the_same_session(cli, gateway, recovery):
     main, args = cli
@@ -290,7 +294,7 @@ def test_does_not_follow_session_creation_redirect(cli, gateway, capsys):
         [None, reply(404)],
         [None, reply(308)],
         [reply(308, Range=f"bytes=0-{len(VIDEO) - 1}")],
-        [reply(308, Range="bytes=0-3", **{"Retry-After": "10"})],
+        [reply(308, Range="bytes=0-3", **{"Retry-After": "121"})],
         [reply(307, Location=SESSION + "&redirected=yes")],
         [reply(201, {"status": PRIVATE})],
     ],

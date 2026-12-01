@@ -22,6 +22,7 @@ import re
 import sys
 from datetime import UTC, datetime
 from email.message import Message
+from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 from pathlib import Path
 from time import sleep
@@ -120,6 +121,24 @@ def session_url(locations: list[str]) -> str:
     raise UploadError("YouTube returned a missing or unsafe upload session URL. No video was sent.")
 
 
+def wait_to_resume(headers: Message, publish_at: datetime) -> None:
+    retry_after = headers.get("Retry-After")
+    if retry_after is None:
+        return
+    now = datetime.now(UTC)
+    try:
+        delay = (
+            int(retry_after)
+            if re.fullmatch(r"[0-9]{1,9}", retry_after)
+            else max(0, (parsedate_to_datetime(retry_after) - now).total_seconds())
+        )
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise UploadError("YouTube returned an invalid Retry-After value.") from exc
+    if delay > 120 or delay >= (publish_at - now).total_seconds():
+        raise UploadError("YouTube requested a retry outside the allowed upload window.")
+    sleep(delay)
+
+
 def upload_video(
     opener: OpenerDirector, session: str, video: BinaryIO, size: int, publish_at: datetime
 ) -> str:
@@ -160,8 +179,9 @@ def upload_video(
             match = re.fullmatch(r"bytes=0-([0-9]{1,12})", ranges[0]) if len(ranges) == 1 else None
             next_byte = int(match[1]) + 1 if match else 0
             # No progress can also mean the original PUT is still waiting for approval.
-            if attempt or headers.get("Retry-After") or not offset < next_byte < size:
+            if attempt or not offset < next_byte < size:
                 raise UploadError("The upload session is incomplete and could not be resumed.")
+            wait_to_resume(headers, publish_at)
             offset = next_byte
     except (OSError, HTTPException, UploadError) as exc:
         detail = str(exc) if isinstance(exc, UploadError) else "Upload session did not respond."
