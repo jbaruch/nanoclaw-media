@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.83 — 2026-12-06
+
+- Show truthful YouTube comment previews and exact permalinks (#113)
+
 ## 0.1.82 — 2026-12-01
 
 - feat(youtube): upload and verify scheduled Shorts through OneCLI (#111)
