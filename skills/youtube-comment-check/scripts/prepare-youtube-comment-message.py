@@ -5,16 +5,18 @@ This executable owns the boundary between the existing fetcher and composer.
 It invokes both with fixed argument vectors. The legacy modes pass the
 fetcher's stdout bytes directly to the composer's stdin.
 
-Success (exit 0): the composer's JSON object on stdout. With
---include-review-candidates it also contains a review_candidates array of
-{channel_id, video_id, comment_id, source_text} objects from the same fetch.
-With --prepare-delivery, reported native IDs are filtered before composing.
-Stdout is the saved delivery batch (or JSON null for no new comments).
-See youtube_comment_delivery.py for that contract.
+Success (exit 0), one JSON value on stdout:
+- Default: {comment_count, message}, with message null if the count is zero.
+- --include-review-candidates: {comment_count, message, review_candidates}.
+  Each candidate is {channel_id, video_id, comment_id, source_text}.
+- --prepare-delivery: {id, status, resumed, review_candidates, attempt_id?,
+  attempted_at?, pass_id?}, after filtering reported IDs. Candidates and a
+  pass_id are available only for an acknowledged batch. With no new comments
+  returns null, or {fetch_started_at} if --include-empty-watermark is also set.
 
-Fetcher or composer failure: no stdout, the child diagnostic on stderr,
-and a non-zero exit. The caller must not send or stamp the cursor after a
-non-zero exit.
+Fetcher or composer failure: no stdout, diagnostic on stderr, and the
+child's non-zero exit code. Invalid delivery data, I/O or invocation errors
+exit 2. The caller must not send or stamp the cursor after a non-zero exit.
 """
 
 from __future__ import annotations
@@ -208,7 +210,10 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--include-review-candidates", action="store_true")
     mode.add_argument("--prepare-delivery", action="store_true")
+    parser.add_argument("--include-empty-watermark", action="store_true")
     args = parser.parse_args()
+    if args.include_empty_watermark and not args.prepare_delivery:
+        parser.error("--include-empty-watermark requires --prepare-delivery")
     cursor = resolve_cursor_path()
     if args.prepare_delivery:
         from youtube_comment_delivery import prepare_cli
@@ -221,6 +226,7 @@ def main() -> int:
                 include_review_candidates=True,
                 reported_ids=reported,
             ),
+            include_empty_watermark=args.include_empty_watermark,
         )
     result = handoff(
         build_fetch_command(cursor),

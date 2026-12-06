@@ -63,7 +63,7 @@ MAX_THREAD_PAGES = 5
 VIDEOS_LIST_MAX_IDS = 50
 WATCH_URL = "https://www.youtube.com/watch?v="
 # Cursor shape written by stamp-cursor.py; the fetch reads it (never writes).
-CURSOR_SCHEMA_VERSION = 1
+CURSOR_SCHEMA_VERSION = 2
 # Upper bound on a cursor-derived lookback so a long outage can't widen the
 # window without limit (and keeps the fetch under MAX_THREAD_PAGES for a
 # personal channel). A gap longer than this loses the oldest comments — an
@@ -124,8 +124,9 @@ def _window_days_from_cursor(
 ) -> tuple[int, str]:
     """Resolve the fetch window (whole days) from the success cursor.
 
-    The cursor (`stamp-cursor.py`, schema v1) records the previous
-    successful run's completion time. Fetching *since* that instant —
+    The cursor (`stamp-cursor.py`, schema v2) records when the previous
+    successful fetch started. Legacy v1 has only the completion time.
+    Fetching *since* the saved watermark —
     rather than a fixed `--days` — re-covers a week the check failed or
     was gated out, whose comments would otherwise fall outside a fixed
     7-day window forever (jbaruch/nanoclaw#803). Bounded by `max_days`
@@ -151,19 +152,19 @@ def _window_days_from_cursor(
         data = json.loads(text)
     except json.JSONDecodeError:
         return default_days, "cursor_unreadable"
-    if not isinstance(data, dict) or data.get("schema_version") != CURSOR_SCHEMA_VERSION:
+    if not isinstance(data, dict) or data.get("schema_version") not in (1, CURSOR_SCHEMA_VERSION):
         return default_days, "cursor_unreadable"
-    last_run_raw = data.get("last_run")
-    if not isinstance(last_run_raw, str):
+    field = "fetch_started_at" if data["schema_version"] == CURSOR_SCHEMA_VERSION else "last_run"
+    watermark_raw = data.get(field)
+    if not isinstance(watermark_raw, str):
         return default_days, "cursor_unreadable"
-    normalised = last_run_raw[:-1] + "+00:00" if last_run_raw.endswith("Z") else last_run_raw
     try:
-        last_run = datetime.fromisoformat(normalised)
+        watermark = datetime.fromisoformat(watermark_raw)
     except ValueError:
         return default_days, "cursor_unreadable"
-    if last_run.tzinfo is None:
+    if watermark.tzinfo is None:
         return default_days, "cursor_unreadable"
-    age = now - last_run
+    age = now - watermark
     if age <= timedelta(0):
         # Cursor at/after now (clock skew / future stamp) — nothing older
         # to widen for; the default window is the safe floor.
@@ -293,7 +294,7 @@ def main(argv=None) -> int:
         default=None,
         help=(
             "Path to the success cursor. When present and readable, the window "
-            "spans since the last successful run instead of --days, so a missed "
+            "spans since the last successful fetch started instead of --days, so a missed "
             "week is re-covered. Falls back to --days otherwise."
         ),
     )

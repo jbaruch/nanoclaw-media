@@ -19,6 +19,7 @@ TARGET = {
 }
 SOURCE = "Where’s the example?"
 DRAFT = "  Use **example** and `x`.  "
+FETCH_START = "2026-05-02T12:00:00Z"
 REVIEW = {"target": TARGET, "reviewed_draft": DRAFT}
 EXACT_TOOL = {
     "name": "mcp__nanoclaw__send_message",
@@ -56,20 +57,23 @@ class Workflow:
         }
         self.fetch_script.write_text(f"print({json.dumps(fixture)!r})\n")
 
-    def prepare(self):
-        # Use the real opt-in entrypoint, changing only the native fetch subprocess.
+    def prepare(self, *, started_at=FETCH_START, include_empty_watermark=False):
+        # Use the real opt-in entrypoint with a fixed clock and fake provider.
         code = (
             "import runpy, sys; "
-            "path, fixture = sys.argv[1:3]; "
+            "path, fixture, start, *flags = sys.argv[1:]; "
             "sys.path.insert(0, str(__import__('pathlib').Path(path).parent)); "
+            "import youtube_comment_delivery as delivery; "
+            "delivery._fetch_start = lambda: start; "
             "ns = runpy.run_path(path); "
             "ns['main'].__globals__['build_fetch_command'] = "
-            "lambda _: (sys.executable, fixture); "
-            "sys.argv = [path, '--prepare-delivery']; "
+            "lambda cursor: (sys.executable, fixture, cursor); "
+            "sys.argv = [path, '--prepare-delivery', *flags]; "
             "sys.exit(ns['main']())"
         )
+        args = ["-c", code, SCRIPTS / "prepare-youtube-comment-message.py", self.fetch_script]
         return self.run(
-            ["-c", code, SCRIPTS / "prepare-youtube-comment-message.py", self.fetch_script]
+            [*args, started_at, *(["--include-empty-watermark"] if include_empty_watermark else [])]
         )
 
     def invoke(self, command, **payload):
@@ -107,7 +111,9 @@ class Workflow:
         )
 
     def finish(self, digest):
-        assert self.call("finish", id=digest["id"]) == {"status": "finished"}
+        finished = self.call("finish", id=digest["id"])
+        assert finished["status"] == "finished"
+        return finished
 
 
 @pytest.fixture
@@ -151,7 +157,7 @@ def test_confirmed_digest_and_staged_draft_survive_restart_before_cursor_stamp(q
 
     # Even if a fresh fetch would fail, a saved batch still opens for review.
     queue.fetch_script.unlink()
-    saved = output(queue.prepare())
+    saved = output(queue.prepare(started_at="2026-05-03T12:00:00Z"))
     assert saved["resumed"] is True
     assert saved["id"] == digest["id"]
     assert saved["status"] == "delivered"
@@ -163,11 +169,73 @@ def test_confirmed_digest_and_staged_draft_survive_restart_before_cursor_stamp(q
     assert card["status"] == "local_only"
     assert queue.stage(saved, tool=EXACT_TOOL) is None
     assert output(queue.prepare())["review_candidates"] == []
-    queue.finish(digest)
+    assert queue.finish(digest)["fetch_started_at"] == FETCH_START
 
     assert not queue.cursor.exists()
     queue.comments((TARGET["comment_id"], SOURCE))
     assert output(queue.prepare()) is None
+
+
+def test_comment_between_fetch_and_review_completion_is_seen_next_run(queue):
+    first = queue.start_digest()
+    rejected(queue.invoke("finish", id=first["id"]), "digest not acknowledged")
+    review = queue.receipt(first)
+    queue.stage(review)
+    assert not queue.cursor.exists()
+
+    # The new comment (12:00:30) was not present in the first fetch. At the
+    # next poll, a window anchored at completion (12:05) rounds to 7 days
+    # and excludes it. The fetch-start anchor rounds to 8 days and includes it.
+    next_start = "2026-05-09T12:01:00Z"
+    queue.fetch_script.write_text(
+        "import os, runpy, sys\n"
+        "from datetime import datetime\n"
+        f"ns = runpy.run_path({str(SCRIPTS / 'fetch-youtube-comments.py')!r})\n"
+        "main = ns['main']\n"
+        "os.environ['YOUTUBE_API_KEY'] = 'fixture-only'\n"
+        f"main.__globals__['_utcnow'] = lambda: datetime.fromisoformat({next_start!r})\n"
+        "thread = {'snippet': {'topLevelComment': {'id': 'late-comment', 'snippet': {\n"
+        f"    'videoId': {TARGET['video_id']!r}, 'publishedAt': '2026-05-02T12:00:30Z',\n"
+        "    'textOriginal': 'New fixture comment', 'authorDisplayName': 'Test'}}}}\n"
+        "main.__globals__['_get'] = lambda endpoint, *_: (\n"
+        "    {'items': [thread]} if endpoint == 'commentThreads' else {'items': []})\n"
+        f"sys.exit(main(['--channel-id', {TARGET['channel_id']!r}, '--cursor', sys.argv[1]]))\n"
+    )
+    completed_at = datetime(2026, 5, 2, 12, 5, tzinfo=UTC)
+    finished = queue.finish(first)
+    assert not queue.cursor.exists()
+    stamp = CURSOR_STAMP.stamp(
+        queue.cursor, completed_at, fetch_started_at=finished["fetch_started_at"]
+    )
+    assert stamp["last_run"] == "2026-05-02T12:05:00Z"
+    assert stamp["fetch_started_at"] == FETCH_START
+    second = output(queue.prepare(started_at=next_start, include_empty_watermark=True))
+    assert second["status"] == "ready"
+    assert second["id"] != first["id"]
+    assert "New fixture comment" in queue.call("begin", id=second["id"])["args"]["text"]
+
+
+def test_empty_fetch_only_exposes_watermark_on_opt_in(queue):
+    queue.comments()
+    assert output(queue.prepare()) is None
+    assert output(queue.prepare(include_empty_watermark=True)) == {"fetch_started_at": FETCH_START}
+    assert not queue.cursor.exists() and not queue.delivery.exists()
+
+
+def test_v2_acknowledged_batch_closes_without_inventing_watermark(queue):
+    digest = queue.receipt(queue.start_digest())
+    old_state = json.loads(queue.delivery.read_text())
+    old_state["schema_version"] = 2
+    del old_state["batch"]["fetch_started_at"]
+    queue.delivery.write_text(json.dumps(old_state))
+
+    resumed = output(queue.prepare(include_empty_watermark=True))
+    assert resumed["resumed"] is True and resumed["status"] == "delivered"
+    assert queue.finish(digest) == {"status": "finished"}
+    saved = queue.call("inspect", id=digest["id"])
+    assert saved["receipt"] == "Message sent."
+    assert "fetch_started_at" not in saved
+    assert not queue.cursor.exists()
 
 
 @pytest.mark.parametrize(
@@ -355,7 +423,7 @@ def test_legacy_ready_exact_card_is_retired_even_without_an_active_digest(queue)
     assert saved["status"] == "local_only"
     assert saved["reviewed_draft"] == DRAFT
     assert "attempt_id" not in saved
-    assert json.loads(queue.delivery.read_text())["schema_version"] == 2
+    assert json.loads(queue.delivery.read_text())["schema_version"] == 3
 
 
 def test_legacy_in_flight_card_needs_manual_observation(queue):
@@ -387,17 +455,18 @@ def test_legacy_in_flight_card_needs_manual_observation(queue):
     assert "receipt" not in saved
 
 
-def test_failed_journal_write_does_not_release_attempt(queue, monkeypatch, capsys):
+@pytest.mark.parametrize("command", ["stage-and-begin", "finish"])
+def test_failed_journal_write_does_not_release_output(queue, monkeypatch, capsys, command):
     review_pass = queue.receipt(queue.start_digest())
     before = queue.delivery.read_bytes()
     monkeypatch.syspath_prepend(str(SCRIPTS))
     delivery = _load("test_delivery_write_failure", str(SCRIPTS / "youtube_comment_delivery.py"))
 
     def fail(*_):
-        raise OSError("synthetic write failure")
+        raise OSError(f"synthetic write failure at {queue.delivery}")
 
     monkeypatch.setattr(delivery, "_write", fail)
-    monkeypatch.setattr(sys, "argv", ["youtube_comment_delivery.py", "stage-and-begin"])
+    monkeypatch.setattr(sys, "argv", ["youtube_comment_delivery.py", command])
     monkeypatch.setattr(
         delivery.json,
         "load",
@@ -411,7 +480,8 @@ def test_failed_journal_write_does_not_release_attempt(queue, monkeypatch, capsy
     assert delivery.main() == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "could not read or write delivery data" in captured.err
+    assert "check the configured state path and its permissions" in captured.err
+    assert str(queue.delivery) not in captured.err
     assert DRAFT not in captured.err
     assert queue.delivery.read_bytes() == before
 
@@ -543,16 +613,31 @@ def test_manual_card_observation_after_close_is_not_a_transport_receipt(queue):
     assert "receipt" not in saved
 
 
-def test_invalid_helper_json_has_no_effect(queue):
+@pytest.mark.parametrize("stdin", [f'{{"comment":"{SOURCE}"', f'["{SOURCE}"]'])
+def test_invalid_helper_json_has_no_effect(queue, stdin):
     proc = subprocess.run(
         [sys.executable, SCRIPTS / "youtube_comment_delivery.py", "stage-and-begin"],
-        input="{",
+        input=stdin,
         text=True,
         capture_output=True,
         check=False,
     )
-    rejected(proc, "could not read or write delivery data")
+    rejected(proc, "invalid JSON")
+    assert "pass one JSON object on stdin" in proc.stderr
     assert not queue.delivery.exists()
+
+
+def test_delivery_read_io_has_action_without_disclosing_path(queue):
+    queue.delivery.mkdir()
+    proc = queue.prepare()
+    rejected(proc, "delivery I/O failed; check the configured state path and its permissions")
+    assert str(queue.delivery) not in proc.stderr
+    assert not queue.cursor.exists()
+
+
+def test_invalid_state_path_has_actionable_diagnostic(queue, monkeypatch):
+    monkeypatch.setenv("YOUTUBE_COMMENT_CHECK_CURSOR", "")
+    rejected(queue.invoke("status"), "set YOUTUBE_COMMENT_CHECK_CURSOR to a cursor file path")
 
 
 def test_corrupt_delivery_state_fails_closed(queue):

@@ -59,3 +59,40 @@ def test_each_target_documents_its_stdout_and_exit_codes(name, script):
     doc = (ast.get_docstring(ast.parse(source)) or "").lower()
     assert "stdout" in doc, f"skills/{name}/scripts/{script}: docstring names no stdout shape"
     assert "exit" in doc, f"skills/{name}/scripts/{script}: docstring names no exit codes"
+
+
+@pytest.mark.parametrize(
+    "script,section,shape",
+    [
+        ("prepare-youtube-comment-message.py", "Default", "{comment_count, message}"),
+        (
+            "prepare-youtube-comment-message.py",
+            "--include-review-candidates",
+            "{comment_count, message, review_candidates}",
+        ),
+        (
+            "prepare-youtube-comment-message.py",
+            "--prepare-delivery",
+            "{id, status, resumed, review_candidates, attempt_id?, attempted_at?, pass_id?}",
+        ),
+        ("prepare-youtube-comment-message.py", "--prepare-delivery", "null, or {fetch_started_at}"),
+        ("youtube_comment_delivery.py", "status", "{digest, cards}"),
+        ("youtube_comment_delivery.py", "inspect", "{id, status, args}"),
+        ("youtube_comment_delivery.py", "begin", "digest summary with args {text}"),
+        (
+            "youtube_comment_delivery.py",
+            "stage-and-begin",
+            "null, a local_only summary, or a card summary with args {text, exact_html, buttons}",
+        ),
+        ("youtube_comment_delivery.py", "record", "{pass_id, review_candidates}"),
+        ("youtube_comment_delivery.py", "resolve", "a summary with the resulting status"),
+        ("youtube_comment_delivery.py", "finish", '{status: "finished", fetch_started_at?}'),
+    ],
+)
+def test_youtube_delivery_targets_document_each_success_shape(script, section, shape):
+    path = REPO_ROOT / "skills" / "youtube-comment-check" / "scripts" / script
+    doc = ast.get_docstring(ast.parse(path.read_text())) or ""
+    sections = re.split(r"(?m)^- ", doc)
+    assert any(
+        part.startswith(f"{section}:") and shape in " ".join(part.split()) for part in sections
+    )
