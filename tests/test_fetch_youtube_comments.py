@@ -54,8 +54,10 @@ def _load():
 
 def _thread(video_id, author, text, when):
     return {
+        "id": f"thread-{author}",
         "snippet": {
             "topLevelComment": {
+                "id": f"comment-{author}",
                 "snippet": {
                     "videoId": video_id,
                     "authorDisplayName": author,
@@ -63,10 +65,21 @@ def _thread(video_id, author, text, when):
                     "textOriginal": text,
                     "textDisplay": f"<b>{text}</b>",
                     "publishedAt": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                }
+                },
             }
-        }
+        },
     }
+
+
+def test_grouped_comment_uses_top_level_id_not_thread_id(monkeypatch):
+    module = _load()
+    thread = _thread("vid1", "Alice", "example", FROZEN_NOW)
+    monkeypatch.setattr(module, "_get", lambda *_: {"items": [thread]})
+
+    comments = module._fetch_recent_threads("channel", FROZEN_NOW, "fixture-key")
+    videos = module._group_by_video(comments, {})
+
+    assert videos[0]["comments"][0]["id"] == "comment-Alice"
 
 
 class _CommentServer(HTTPServer):
@@ -194,6 +207,7 @@ def test_groups_recent_comments_by_video_and_filters_old(server, capsys):
     assert by_id["vid1"]["url"] == "https://www.youtube.com/watch?v=vid1"
     assert len(by_id["vid1"]["comments"]) == 2
     assert by_id["vid2"]["comments"][0]["author"] == "Carol"
+    assert by_id["vid2"]["comments"][0]["id"] == "comment-Carol"
     # textOriginal (plain) is used, not textDisplay (HTML markup).
     assert by_id["vid2"]["comments"][0]["text"] == "subscribed"
     # videos.list batched the ids it actually needed (window-filtered).
