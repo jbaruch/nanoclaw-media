@@ -65,9 +65,9 @@ def _thread(video_id, author, text, when):
                     "textOriginal": text,
                     "textDisplay": f"<b>{text}</b>",
                     "publishedAt": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                }
+                },
             }
-        }
+        },
     }
 
 
