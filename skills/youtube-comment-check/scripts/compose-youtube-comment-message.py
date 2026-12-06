@@ -13,11 +13,9 @@ Success (exit 0):
 On malformed JSON or an invalid required shape: no stdout, an
 actionable path-based diagnostic on stderr, non-zero exit.
 
-Comment text is truncated to COMMENT_LIMIT Unicode code points before
-HTML-escaping so the visible bound stays 100 characters without cutting
-an escape entity. Untrusted display fields (title, author, text) escape
-`<`, `>`, and `&` only (`html.escape(..., quote=False)`). The fixed
-header markup and generated watch URL are left unchanged.
+Comments within COMMENT_LIMIT Unicode code points are shown in full.
+Longer comments get a bounded preview ending in an ellipsis and an exact
+comment permalink. The preview is chosen before HTML-escaping.
 """
 
 from __future__ import annotations
@@ -25,8 +23,9 @@ from __future__ import annotations
 import html
 import json
 import sys
+from urllib.parse import urlencode
 
-COMMENT_LIMIT = 100
+COMMENT_LIMIT = 500
 
 
 class ShapeError(ValueError):
@@ -43,6 +42,21 @@ def _require_str(value: object, path: str) -> str:
     return value
 
 
+def _require_id(value: object, path: str) -> str:
+    identifier = _require_str(value, path)
+    if not identifier.strip():
+        raise ShapeError(path, "must be non-empty for a comment permalink")
+    return identifier
+
+
+def _preview(text: str) -> str:
+    # Inspect the first excluded character too, since it may be whitespace.
+    for end in range(COMMENT_LIMIT - 1, -1, -1):
+        if text[end].isspace():
+            return text[:end].rstrip() + "…"
+    return text[: COMMENT_LIMIT - 1] + "…"
+
+
 def _format_video(video: dict, path: str) -> tuple[str, int]:
     title = _require_str(video.get("title"), f"{path}.title")
     url = _require_str(video.get("url"), f"{path}.url")
@@ -52,12 +66,21 @@ def _format_video(video: dict, path: str) -> tuple[str, int]:
     lines = [f"<b>{html.escape(title, quote=False)}</b>", url]
     rendered = 0
     for index, comment in enumerate(comments):
+        comment_path = f"{path}.comments[{index}]"
         if not isinstance(comment, dict):
-            raise ShapeError(f"{path}.comments[{index}]", "must be an object")
-        author = _require_str(comment.get("author"), f"{path}.comments[{index}].author")
-        text = _require_str(comment.get("text"), f"{path}.comments[{index}].text")
-        truncated = text[:COMMENT_LIMIT]
-        lines.append(f"{html.escape(author, quote=False)}: {html.escape(truncated, quote=False)}")
+            raise ShapeError(comment_path, "must be an object")
+        author = _require_str(comment.get("author"), f"{comment_path}.author")
+        text = _require_str(comment.get("text"), f"{comment_path}.text")
+        shortened = len(text) > COMMENT_LIMIT
+        display = _preview(text) if shortened else text
+        line = f"{html.escape(author, quote=False)}: {html.escape(display, quote=False)}"
+        if shortened:
+            video_id = _require_id(video.get("id"), f"{path}.id")
+            comment_id = _require_id(comment.get("id"), f"{comment_path}.id")
+            query = urlencode({"v": video_id, "lc": comment_id})
+            permalink = html.escape(f"https://www.youtube.com/watch?{query}")
+            line += f' <a href="{permalink}">Read full comment</a>'
+        lines.append(line)
         rendered += 1
     return "\n".join(lines), rendered
 

@@ -29,7 +29,7 @@ On success: single-line JSON on stdout, exit 0:
     {"window_days": N, "window_source": "cursor|cursor_capped|default|cursor_unreadable",
      "comment_count": N,
      "videos": [{"id", "title", "url",
-                 "comments": [{"author", "text", "published_at"}]}]}
+                 "comments": [{"id", "author", "text", "published_at"}]}]}
 `comment_count == 0` is a valid quiet-week result, not an error.
 
 On missing `YOUTUBE_API_KEY`, missing `--channel-id`, an API/HTTP error,
@@ -177,7 +177,7 @@ def _window_days_from_cursor(
 def _fetch_recent_threads(channel_id: str, cutoff: datetime, api_key: str) -> list:
     """Return top-level comments newer than `cutoff` across the channel.
 
-    Each entry: {video_id, author, text, published_at}.
+    Each entry: {video_id, id, author, text, published_at}.
     """
     out = []
     page_token = None
@@ -192,7 +192,8 @@ def _fetch_recent_threads(channel_id: str, cutoff: datetime, api_key: str) -> li
             params["pageToken"] = page_token
         body = _get("commentThreads", params, api_key)
         for item in body.get("items", []):
-            top = item.get("snippet", {}).get("topLevelComment", {}).get("snippet", {})
+            comment = item.get("snippet", {}).get("topLevelComment", {})
+            top = comment.get("snippet", {})
             published = top.get("publishedAt")
             if not published:
                 continue
@@ -210,6 +211,7 @@ def _fetch_recent_threads(channel_id: str, cutoff: datetime, api_key: str) -> li
             out.append(
                 {
                     "video_id": video_id,
+                    "id": comment.get("id") or "",
                     # Coerce to "" so the stdout contract's string fields never
                     # carry null if the API omits author/text.
                     "author": top.get("authorDisplayName") or "",
@@ -262,7 +264,7 @@ def _group_by_video(comments: list, titles: dict) -> list:
     for c in comments:
         vid = c["video_id"]
         by_video.setdefault(vid, []).append(
-            {"author": c["author"], "text": c["text"], "published_at": c["published_at"]}
+            {key: c[key] for key in ("id", "author", "text", "published_at")}
         )
     videos = []
     for vid, items in by_video.items():

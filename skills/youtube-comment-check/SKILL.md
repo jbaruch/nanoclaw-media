@@ -33,6 +33,8 @@ On exit 0, proceed immediately to Step 2.
 
 ## Step 2 — Report new comments
 
+The composer shows short comments in full and links any shortened preview to the exact YouTube comment. This is a read-only digest. Do not draft replies or attach publish buttons without a supported YouTube reply approval and execution route.
+
 Parse the Step 1 stdout object. Exactly two shapes are valid:
 
 - `message` is a non-empty string and `comment_count` is at least 1: send that exact string via `mcp__nanoclaw__send_message`. Do not reformat or decode it. After a successful send, proceed immediately to Step 3.

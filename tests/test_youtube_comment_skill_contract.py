@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSER = REPO_ROOT / "skills/youtube-comment-check/scripts/compose-youtube-comment-message.py"
 HANDOFF = REPO_ROOT / "skills/youtube-comment-check/scripts/prepare-youtube-comment-message.py"
@@ -122,17 +124,20 @@ def test_two_video_three_comment_digest_is_stable() -> None:
 
 
 def test_escapes_untrusted_fields_and_truncates_before_escaping(tmp_path: Path) -> None:
-    raw_text = "a" * 90 + "<tag>&x" + "b" * 20
+    preview = "a" * 490 + " <tag>&x"
+    raw_text = preview + " beyond the boundary"
     fixture = {
         "comment_count": 1,
         "videos": [
             {
                 "title": 'Title <b> & "quotes" `ticks` $() ; \nnewline',
+                "id": "vidx",
                 "url": "https://www.youtube.com/watch?v=vidx",
                 "comments": [
                     {
                         "author": "Eve <script> & ` $() ;",
                         "text": raw_text,
+                        "id": 'Ug&lc=wrong"><b',
                     }
                 ],
             }
@@ -149,8 +154,11 @@ def test_escapes_untrusted_fields_and_truncates_before_escaping(tmp_path: Path) 
     assert "&amp;" in message
     assert "<script>" not in message
     assert "&lt;b&gt;New YouTube" not in message
-    truncated = raw_text[:100]
-    assert html_escaped_comment(truncated) in message
+    assert html_escaped_comment(preview) + "…" in message
+    assert (
+        '<a href="https://www.youtube.com/watch?v=vidx&amp;lc=Ug%26lc%3Dwrong%22%3E%3Cb">'
+        "Read full comment</a>" in message
+    )
     assert html_escaped_comment(raw_text) not in message
     assert not (tmp_path / SENTINEL_NAME).exists()
 
@@ -159,23 +167,48 @@ def html_escaped_comment(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def test_unicode_truncation_is_code_points_before_escaping() -> None:
-    raw_text = "你" * 101
+@pytest.mark.parametrize("size", [285, 500, 501])
+def test_unicode_preview_boundaries(size: int) -> None:
+    raw_text = "你" * size
     fixture = {
         "comment_count": 1,
         "videos": [
             {
+                "id": "vidu",
                 "title": "Talk",
                 "url": "https://www.youtube.com/watch?v=vidu",
-                "comments": [{"author": "Ming", "text": raw_text}],
+                "comments": [{"id": "Ugu", "author": "Ming", "text": raw_text}],
             }
         ],
     }
     proc = _run(fixture)
     assert proc.returncode == 0, proc.stderr
     message = json.loads(proc.stdout)["message"]
-    assert "Ming: " + ("你" * 100) in message
-    assert "Ming: " + ("你" * 101) not in message
+    if size <= 500:
+        assert message.endswith("Ming: " + raw_text)
+    else:
+        assert message.endswith(
+            "Ming: " + raw_text[:499] + '… <a href="https://www.youtube.com/watch?'
+            'v=vidu&amp;lc=Ugu">Read full comment</a>'
+        )
+
+
+def test_long_comment_without_source_fails_instead_of_sending_unlinked_preview() -> None:
+    fixture = {
+        "comment_count": 1,
+        "videos": [
+            {
+                "id": "vidu",
+                "title": "Talk",
+                "url": "https://www.youtube.com/watch?v=vidu",
+                "comments": [{"author": "Ming", "text": "word " * 101}],
+            }
+        ],
+    }
+    proc = _run(fixture)
+    assert proc.returncode != 0
+    assert proc.stdout == ""
+    assert "$.videos[0].comments[0].id" in proc.stderr
 
 
 def test_one_comment_keeps_comment_s_wording() -> None:
