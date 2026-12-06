@@ -47,33 +47,43 @@ If a future shape change is needed (new field, renamed field, semantic shift on 
 
 Do NOT silently repurpose `last_run` to mean something different at the same `schema_version`.
 
-## Delivery state (separate schema version 1)
+## Delivery state (separate schema version 2)
 
 `scripts/youtube_comment_delivery.py` owns the adjacent `.delivery` file
 (for example, `youtube-comment-check-cursor.json.delivery`) and its `.lock`
 file. It uses the same cursor path override. Neither the cursor writer nor
-the precheck reads or writes delivery state. Writes are serialized and
-atomic, with mode 0600 on the data file. Invalid state fails closed.
+the precheck accesses the journal. Writes are serialized and atomic, with
+mode 0600 on the data file. Invalid state fails closed.
 
-- `batch` is null or a snapshot of the current digest and its candidates.
-  It retains the exact native IDs, digest arguments, and full candidate text
-  until the acknowledged batch is closed.
-- `reported_ids` contains the exact top-level comment IDs from closed batches.
-  Preparation excludes them even when the cursor window overlaps or a run
-  was interrupted just before stamping. IDs are retained without expiry.
-- `cards` holds staged drafts by delivery ID. Each entry has the exact
-  target, reviewed draft, and composed card preview for private inspection.
-  Only a newly staged exact-HTML card is handed off by the review workflow.
-  Legacy cards without the flag are not eligible. Unsent and unresolved cards outlive both the cursor and the fetch window. A completed
-  card is removed when an acknowledged digest closes.
-- Each delivery has a unique `id`, `status` and, once begun, an `attempt_id`
-  and UTC `attempted_at` to help locate the original message during recovery.
-  The statuses are `ready` (never attempted), `uncertain` (possibly sent),
-  `refused` (definitely not sent), and `delivered` (acknowledged or observed).
-  A delivered record holds `receipt`, either the text route's actual
-  `Message sent.` acknowledgment or `observed` after explicit reconciliation.
-  The text route does not return a Telegram message ID. This is not an
-  exactly-once transport or an approval receipt.
+- `batch` is null or the single active digest snapshot. It holds native
+  comment IDs, digest arguments, and review candidates. Acknowledging the
+  digest or preparing an already acknowledged batch opens a fresh review
+  pass with an opaque `pass_id`. The last pass wins. A pass ends when
+  superseded by a new pass or when the batch closes.
+- `reported_ids` retains the exact IDs from closed batches. Preparation
+  excludes them even when the cursor window overlaps or the run stops
+  just before stamping.
+- `cards` holds immutable draft material by delivery ID. New entries retain
+  the originating batch ID, exact target, reviewed draft, and composed args.
+  Only `stage-and-begin` in the current pass can release send arguments.
+  A first attempt is saved before any args are returned. Cards saved without
+  an attempt are `local_only` and can never be promoted or replayed.
+- `closed_batches` keeps the closed digest record, without the full source
+  candidates or active pass. Closed digests and all cards remain inspectable
+  by ID. The journal retains their records and the deduplication IDs for its
+  lifetime, without expiry or automatic pruning. It can grow over time.
+- Each attempt has an `attempt_id` and UTC `attempted_at`. The status is
+  `ready` (unattempted digest), `local_only` (card never released),
+  `uncertain`, `refused`, or `delivered`. A confirmed tool outcome stores
+  the exact `receipt` or recognized `refusal`. A manual check records
+  `observation` separately. A digest retry keeps the old attempt and its
+  evidence in `prior_attempts`. The text route does not return a Telegram
+  message ID. This is not an exactly-once transport or an approval receipt.
+- On reading v1, the helper preserves saved items and migrates unattempted
+  cards to `local_only` and an existing `observed` receipt to a manual
+  observation. Data already deleted by v1 cannot be recovered. A previously
+  saved v1 receipt does not prove exact delivery, and an unresolved v1 card
+  can only be settled via private manual observation.
 
 ### Delivery commands
 
@@ -82,26 +92,30 @@ JSON object on stdin except `status`, which takes no input.
 
 | Command | Input | Output and effect |
 |---|---|---|
-| `status` | none | Digest and card status summaries without message bodies. |
-| `inspect` | `{id}` | Saved record, including private content. Only for private recovery. |
-| `stage` | `{id, review: {target, reviewed_draft}}` | Saves the draft locally for the acknowledged digest ID and returns its summary. Returns null if the bound review cannot be composed or the target already has a card. |
-| `begin` | `{id}`, or `{id, retry: true}` for a refused digest | Records an uncertain attempt **before** returning `args` and `attempt_id`. Allows a first attempt for a ready exact-HTML card. Never releases a legacy card or retries any card. Never grants a second attempt for an uncertain or delivered digest. |
-| `record` | `{id, attempt_id}`, optionally `text` and `is_error` | Pass `text` only from an exact single text block, and map the tool's `isError` to `is_error` only when present. Only exact `Message sent.` with no flag or explicit boolean false confirms delivery. Only known pre-transport refusals with boolean true are marked refused. Exact-HTML refusal classification requires a known exact runner or host refusal for an exact-HTML attempt. Unsupported-tool or host timeouts, transport errors, and unrecognized results remain uncertain. |
-| `resolve` | `{id, attempt_id, observed: "present" \| "absent"}` | Records explicit inspection of the same Main-chat item. Do not use when the outcome is still unclear. |
-| `finish` | `{id}` of the acknowledged digest | Persists all its native comment IDs before clearing the batch. Does not clear undelivered cards. |
+| `status` | none | Active digest and card status summaries without message bodies. |
+| `inspect` | `{id}` | Active or closed record including private content. Only for private inspection, never a send input. |
+| `stage-and-begin` | `{id, pass_id, review: {target, reviewed_draft}, tool?}` | Composes directly and saves one reviewed draft for an active pass. An already saved or unbound review returns null. Without a current exact-capable tool declaration, returns a local-only summary with no attempt or args. Otherwise persists the exact request and attempt, then returns its summary and send args. |
+| `begin` | `{id}`, or `{id, retry: true}` for a refused digest | Digest only. Persists an uncertain attempt before returning args. Does not release any saved card or allow another attempt for an uncertain or delivered digest. |
+| `record` | `{id, attempt_id}`, optionally `text` and `is_error` | Pass text only from an exact single text block and preserve the presence and value of the error flag. Exact `Message sent.` with no flag or boolean false confirms delivery. Known pre-transport refusals with boolean true confirm refusal. Other outcomes stay uncertain. A confirmed digest returns the fresh pass ID and review candidates directly. A matching card attempt can be recorded even after digest closure. |
+| `resolve` | `{id, attempt_id, observed: "present" \| "absent"}` | Records manual inspection of the same Main-chat item, without creating a tool receipt. Do not use if the outcome remains unclear. |
+| `finish` | `{id}` of the acknowledged digest | Persists the native IDs and archives the digest in the same write that closes the pass. Leaves all card records intact. |
 
-### Operational verification
+### Route compatibility and recovery
 
-Use `status` to detect a refused or unresolved card without exposing its
-body. On owner request, correlate the delivery ID, attempt ID and attempt
-time with the exact item in private Main. Resolve as present only if the
-original card is visible. Resolve as absent only after ruling out an
-in-flight attempt as well as delivery. Read back `status` to verify the
-transition. Neither result authorizes another card send.
+The calling skill supplies the current session's advertised tool name and
+input schema. The helper has no MCP connection of its own. An older runner
+with no explicit boolean `exact_html` declaration, or a session in which
+the declaration cannot be verified, gets no card send args. A compatible
+runner sends through `message_exact_html_v1`, never ordinary `message`.
+An older host can discard that request and leave the attempt uncertain.
+Do not fall back or retry a card in either case.
 
-To verify route compatibility without live delivery, use a synthetic draft,
-isolated delivery state and the producer's private Main default session with
-Telegram stubbed. Verify one exact-HTML request, the two review-only buttons,
-and acknowledgment only for the matching attempt. Also check a pre-send
-refusal and a timeout without fallback or replay. The maintenance session
-can add its `[M]` prefix, so it is not a whole-body equality baseline.
+On owner request, correlate an uncertain attempt ID and timestamp with the
+original item in private Main. Mark it present only if that item is visible
+and absent only after ruling out delivery and an in-flight attempt. Neither
+observation authorizes another card send.
+
+Use synthetic drafts, isolated journal state and a stubbed Telegram
+transport to verify the exact route. Check the unchanged body in default
+Main, the host's prefix in maintenance Main, both review-only buttons,
+matching-attempt receipts, and no fallback after refusal or timeout.

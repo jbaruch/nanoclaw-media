@@ -5,12 +5,12 @@ import sys
 
 import pytest
 
-from conftest import _load
+from conftest import REPO_ROOT, _load
 
 SCRIPT = "skills/youtube-comment-check/scripts/compose-youtube-comment-review.py"
 review_card = _load(
     "youtube_comment_review_under_test",
-    SCRIPT,
+    "skills/youtube-comment-check/scripts/youtube_comment_review.py",
 )
 CHANNEL = "UCZ8-VX2SiAIBE7guw7NG-Sg"
 VIDEO = "dQw4w9WgXcQ"
@@ -22,8 +22,7 @@ REVIEW = {"target": TARGET, "reviewed_draft": DRAFT}
 
 
 def _run(raw: bytes):
-    script = review_card.__file__
-    assert script is not None
+    script = REPO_ROOT / SCRIPT
     return subprocess.run(
         [sys.executable, script], input=raw, capture_output=True, timeout=10, check=False
     )

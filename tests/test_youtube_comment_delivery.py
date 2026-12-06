@@ -20,6 +20,10 @@ TARGET = {
 SOURCE = "Where’s the example?"
 DRAFT = "  Use **example** and `x`.  "
 REVIEW = {"target": TARGET, "reviewed_draft": DRAFT}
+EXACT_TOOL = {
+    "name": "mcp__nanoclaw__send_message",
+    "inputSchema": {"properties": {"exact_html": {"type": "boolean"}}},
+}
 
 
 class Workflow:
@@ -97,8 +101,10 @@ class Workflow:
     def start_digest(self):
         return self.call("begin", id=output(self.prepare())["id"])
 
-    def stage(self, digest):
-        return self.call("stage", id=digest["id"], review=REVIEW)
+    def stage(self, digest, tool=None, review=REVIEW):
+        return self.call(
+            "stage-and-begin", id=digest["id"], pass_id=digest["pass_id"], review=review, tool=tool
+        )
 
     def finish(self, digest):
         assert self.call("finish", id=digest["id"]) == {"status": "finished"}
@@ -131,8 +137,10 @@ def test_short_question_is_digest_data_not_a_main_chat_question(queue):
     # Model the host's last-line question guard, including HTML stripping.
     last_line = re.sub(r"<[^>]*>", "", args["text"].splitlines()[-1]).strip()
     assert not re.search(r"""\?["'»”)\]]*$""", last_line)
-    assert queue.receipt(digest)["status"] == "delivered"
-    assert output(queue.prepare())["review_candidates"] == [{**TARGET, "source_text": SOURCE}]
+    receipt = queue.receipt(digest)
+    assert receipt["status"] == "delivered"
+    assert receipt["pass_id"]
+    assert receipt["review_candidates"] == [{**TARGET, "source_text": SOURCE}]
 
 
 def test_confirmed_digest_and_staged_draft_survive_restart_before_cursor_stamp(queue):
@@ -150,10 +158,10 @@ def test_confirmed_digest_and_staged_draft_survive_restart_before_cursor_stamp(q
     rejected(queue.invoke("begin", id=digest["id"]), "not ready")
 
     wrong_target = {**TARGET, "comment_id": "thread-not-comment"}
-    assert queue.call("stage", id=digest["id"], review={**REVIEW, "target": wrong_target}) is None
-    card = queue.stage(digest)
-    assert card["status"] == "ready"
-    assert queue.stage(digest) is None
+    assert queue.stage(saved, review={**REVIEW, "target": wrong_target}) is None
+    card = queue.stage(saved)
+    assert card["status"] == "local_only"
+    assert queue.stage(saved, tool=EXACT_TOOL) is None
     assert output(queue.prepare())["review_candidates"] == []
     queue.finish(digest)
 
@@ -190,8 +198,8 @@ def test_receipt_requires_exact_ack_and_valid_error_flag(queue, body, flags, sta
 
 def test_rounded_fetch_overlap_does_not_redraft_or_resend_old_comments(queue):
     digest = queue.start_digest()
-    queue.receipt(digest)
-    queue.stage(digest)
+    review_pass = queue.receipt(digest)
+    queue.stage(review_pass)
     queue.finish(digest)
     CURSOR_STAMP.stamp(queue.cursor, datetime(2026, 12, 6, 12, tzinfo=UTC))
 
@@ -213,9 +221,8 @@ def test_rounded_fetch_overlap_does_not_redraft_or_resend_old_comments(queue):
 
 def test_refused_exact_card_outlives_cursor_but_cannot_be_retried(queue):
     digest = queue.start_digest()
-    queue.receipt(digest)
-    card = queue.stage(digest)
-    first = queue.call("begin", id=card["id"])
+    review_pass = queue.receipt(digest)
+    card = first = queue.stage(review_pass, EXACT_TOOL)
     refusal = "Exact HTML refused before queuing. Shorten the review card and retry."
     assert queue.receipt(first, refusal, is_error=True)["status"] == "refused"
     queue.finish(digest)
@@ -226,7 +233,8 @@ def test_refused_exact_card_outlives_cursor_but_cannot_be_retried(queue):
     assert saved["target"] == TARGET
     assert saved["reviewed_draft"] == DRAFT
     assert "lc=Ugx_Example-2" in saved["args"]["text"]
-    rejected(queue.invoke("begin", id=card["id"]), "not ready")
+    assert saved["refusal"] == refusal
+    rejected(queue.invoke("begin", id=card["id"]), "cannot be resumed")
     rejected(queue.invoke("begin", id=card["id"], retry=True), "draft retained locally")
     assert queue.call("inspect", id=card["id"]) == saved
     rejected(
@@ -269,12 +277,11 @@ def test_crash_or_timeout_before_digest_receipt_needs_check_before_resend(queue,
 
 def test_unknown_card_result_does_not_block_digest_or_allow_card_replay(queue):
     digest = queue.start_digest()
-    queue.receipt(digest)
-    card = queue.stage(digest)
-    attempt = queue.call("begin", id=card["id"])
+    review_pass = queue.receipt(digest)
+    card = attempt = queue.stage(review_pass, EXACT_TOOL)
     assert queue.receipt(attempt, "Message sent.", is_error=True)["status"] == "uncertain"
     queue.finish(digest)
-    rejected(queue.invoke("begin", id=card["id"], retry=True), "not ready")
+    rejected(queue.invoke("begin", id=card["id"], retry=True), "cannot be resumed")
     assert queue.call("status") == {
         "digest": None,
         "cards": [
@@ -289,18 +296,31 @@ def test_unknown_card_result_does_not_block_digest_or_allow_card_replay(queue):
     }
 
 
-def test_legacy_card_keeps_draft_without_releasing_payload(queue):
+@pytest.mark.parametrize(
+    "tool",
+    [
+        None,
+        {"name": EXACT_TOOL["name"], "inputSchema": {"properties": {"text": {"type": "string"}}}},
+        {
+            "name": EXACT_TOOL["name"],
+            "inputSchema": {"properties": {"exact_html": {"type": "string"}}},
+        },
+        {**EXACT_TOOL, "name": "another_tool"},
+    ],
+)
+def test_missing_exact_capability_saves_local_only_without_releasing_args(queue, tool):
     digest = queue.start_digest()
-    queue.receipt(digest)
-    card = queue.stage(digest)
-    legacy = json.loads(queue.delivery.read_text())
-    del legacy["cards"][card["id"]]["args"]["exact_html"]
-    queue.delivery.write_text(json.dumps(legacy))
-    rejected(queue.invoke("begin", id=card["id"]), "draft retained locally")
+    review_pass = queue.receipt(digest)
+    card = queue.stage(review_pass, tool)
+    assert card["status"] == "local_only"
+    assert "args" not in card and "attempt_id" not in card
+    # A generic success from an old runner cannot acknowledge an unreleased draft.
+    rejected(
+        queue.invoke("record", id=card["id"], text="Message sent."),
+        "no matching unresolved",
+    )
+    assert queue.stage(review_pass, EXACT_TOOL) is None
     queue.finish(digest)
-    CURSOR_STAMP.stamp(queue.cursor, datetime(2026, 12, 6, 12, tzinfo=UTC))
-    queue.comments()
-    assert output(queue.prepare()) is None
     assert queue.call("status")["cards"] == [card]
     saved = queue.call("inspect", id=card["id"])
     assert saved["target"] == TARGET
@@ -309,6 +329,107 @@ def test_legacy_card_keeps_draft_without_releasing_payload(queue):
     assert queue.delivery.stat().st_mode & 0o777 == 0o600
     rejected(queue.invoke("begin", id=card["id"]), "draft retained locally")
     assert queue.call("inspect", id=card["id"]) == saved
+
+
+def test_legacy_ready_exact_card_is_retired_even_without_an_active_digest(queue):
+    queue.delivery.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "batch": None,
+                "reported_ids": [TARGET["comment_id"]],
+                "cards": {
+                    "legacy": {
+                        "id": "legacy",
+                        "status": "ready",
+                        "args": {"text": DRAFT, "exact_html": True},
+                        "target": TARGET,
+                        "reviewed_draft": DRAFT,
+                    }
+                },
+            }
+        )
+    )
+    rejected(queue.invoke("begin", id="legacy"), "draft retained locally")
+    saved = queue.call("inspect", id="legacy")
+    assert saved["status"] == "local_only"
+    assert saved["reviewed_draft"] == DRAFT
+    assert "attempt_id" not in saved
+    assert json.loads(queue.delivery.read_text())["schema_version"] == 2
+
+
+def test_legacy_in_flight_card_needs_manual_observation(queue):
+    queue.delivery.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "batch": None,
+                "reported_ids": [TARGET["comment_id"]],
+                "cards": {
+                    "legacy": {
+                        "id": "legacy",
+                        "status": "uncertain",
+                        "attempt_id": "old-attempt",
+                        "attempted_at": "2026-12-05T12:00:00+00:00",
+                        "args": {"text": DRAFT, "exact_html": True},
+                        "target": TARGET,
+                        "reviewed_draft": DRAFT,
+                    }
+                },
+            }
+        )
+    )
+    attempt = {"id": "legacy", "attempt_id": "old-attempt"}
+    assert queue.receipt(attempt)["status"] == "uncertain"
+    assert queue.call("resolve", **attempt, observed="present")["status"] == "delivered"
+    saved = queue.call("inspect", id="legacy")
+    assert saved["observation"] == "present"
+    assert "receipt" not in saved
+
+
+def test_failed_journal_write_does_not_release_attempt(queue, monkeypatch, capsys):
+    review_pass = queue.receipt(queue.start_digest())
+    before = queue.delivery.read_bytes()
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    delivery = _load("test_delivery_write_failure", str(SCRIPTS / "youtube_comment_delivery.py"))
+
+    def fail(*_):
+        raise OSError("synthetic write failure")
+
+    monkeypatch.setattr(delivery, "_write", fail)
+    monkeypatch.setattr(sys, "argv", ["youtube_comment_delivery.py", "stage-and-begin"])
+    monkeypatch.setattr(
+        delivery.json,
+        "load",
+        lambda _: {
+            "id": review_pass["id"],
+            "pass_id": review_pass["pass_id"],
+            "review": REVIEW,
+            "tool": EXACT_TOOL,
+        },
+    )
+    assert delivery.main() == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "could not read or write delivery data" in captured.err
+    assert DRAFT not in captured.err
+    assert queue.delivery.read_bytes() == before
+
+
+def test_stale_review_pass_is_invalid_on_reopen_and_finish(queue):
+    digest = queue.start_digest()
+    first = queue.receipt(digest)
+    second = output(queue.prepare())
+    assert second["pass_id"] != first["pass_id"]
+    payload = {"id": digest["id"], "review": REVIEW, "tool": EXACT_TOOL}
+    rejected(queue.invoke("stage-and-begin", **payload, pass_id=first["pass_id"]), "active pass")
+    assert queue.call("status")["cards"] == []
+    queue.finish(digest)
+    rejected(
+        queue.invoke("stage-and-begin", **payload, pass_id=second["pass_id"]),
+        "current acknowledged digest",
+    )
+    assert queue.call("status")["cards"] == []
 
 
 @pytest.mark.parametrize(
@@ -367,9 +488,8 @@ def test_legacy_card_keeps_draft_without_releasing_payload(queue):
 )
 def test_exact_card_handoff_and_bound_receipts(queue, result, status):
     digest = queue.start_digest()
-    queue.receipt(digest)
-    card = queue.stage(digest)
-    attempt = queue.call("begin", id=card["id"])
+    review_pass = queue.receipt(digest)
+    card = attempt = queue.stage(review_pass, EXACT_TOOL)
     assert attempt["status"] == "uncertain"
     args = attempt["args"]
     assert set(args) == {"text", "buttons", "exact_html"}
@@ -397,6 +517,42 @@ def test_exact_card_handoff_and_bound_receipts(queue, result, status):
         rejected(queue.invoke("begin", id=card["id"], retry=retry), "delivery")
     assert output(queue.prepare())["review_candidates"] == []
     queue.finish(digest)
+    saved = queue.call("inspect", id=card["id"])
+    assert saved["status"] == status
+    assert saved["args"] == args
+    assert saved["reviewed_draft"] == DRAFT
+    assert saved["attempt_id"] == attempt["attempt_id"]
+    if status == "delivered":
+        assert saved["receipt"] == "Message sent."
+    digest_record = queue.call("inspect", id=digest["id"])
+    assert digest_record["attempt_id"] == digest["attempt_id"]
+    assert digest_record["receipt"] == "Message sent."
+    assert "candidates" not in digest_record
+    rejected(queue.invoke("begin", id=card["id"]), "cannot be resumed")
+
+
+def test_manual_card_observation_after_close_is_not_a_transport_receipt(queue):
+    digest = queue.start_digest()
+    review_pass = queue.receipt(digest)
+    card = queue.stage(review_pass, EXACT_TOOL)
+    queue.finish(digest)
+    queue.call("resolve", id=card["id"], attempt_id=card["attempt_id"], observed="present")
+    saved = queue.call("inspect", id=card["id"])
+    assert saved["status"] == "delivered"
+    assert saved["observation"] == "present"
+    assert "receipt" not in saved
+
+
+def test_invalid_helper_json_has_no_effect(queue):
+    proc = subprocess.run(
+        [sys.executable, SCRIPTS / "youtube_comment_delivery.py", "stage-and-begin"],
+        input="{",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    rejected(proc, "could not read or write delivery data")
+    assert not queue.delivery.exists()
 
 
 def test_corrupt_delivery_state_fails_closed(queue):

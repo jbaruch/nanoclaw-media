@@ -2,7 +2,7 @@
 """Save one YouTube digest batch and its reviewed cards. Never sends anything.
 
 Prepare is invoked by prepare-youtube-comment-message.py --prepare-delivery.
-Its stdout is null (no new comments) or {id, status, resumed, review_candidates};
+Its stdout is null (no new comments) or a saved batch summary;
 source text is available only after digest acknowledgment.
 
 CLI: youtube_comment_delivery.py COMMAND. Except for status, pass one JSON
@@ -17,7 +17,6 @@ import argparse
 import fcntl
 import json
 import os
-import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -25,9 +24,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from youtube_comment_review import compose_review_card
+
 CURSOR = "/workspace/group/state/youtube-comment-check-cursor.json"
-REVIEW_COMPOSER = Path(__file__).with_name("compose-youtube-comment-review.py")
 STATUS = {"ready", "uncertain", "refused", "delivered"}
+EXACT_TOOL = "mcp__nanoclaw__send_message"
 # Exact single-block errors from the native runner and host, before any
 # transport attempt. An unsupported host may time out instead.
 EXACT_HTML_REFUSALS = {
@@ -59,49 +60,87 @@ def _state(cursor):
         except FileNotFoundError:
             original = None
         if original is None:
-            data = {"schema_version": 1, "reported_ids": [], "batch": None, "cards": {}}
+            data = {
+                "schema_version": 2,
+                "reported_ids": [],
+                "batch": None,
+                "closed_batches": {},
+                "cards": {},
+            }
+            before = json.dumps(data)
         else:
             try:
                 data = json.loads(original)
-                _validate_state(data)
+                _validate_state(data, version=data["schema_version"])
+                before = json.dumps(data)
+                if data["schema_version"] == 1:
+                    _migrate_v1(data)
+                    _validate_state(data, version=2)
             except (AttributeError, KeyError, TypeError, ValueError, RecursionError) as exc:
                 raise DeliveryError("invalid delivery state; inspect it before retrying") from exc
-        before = json.dumps(data)
         yield data
         updated = json.dumps(data)
         if updated != before:
             _write(path, updated + "\n")
 
 
-def _validate_state(data):
+def _migrate_v1(data):
+    data.update(schema_version=2, closed_batches={})
+    for item in [data["batch"], *data["cards"].values()]:
+        if item and item.get("receipt") == "observed":
+            del item["receipt"]
+            item["observation"] = "present"
+    for card in data["cards"].values():
+        if card["status"] == "ready":
+            card["status"] = "local_only"
+
+
+def _validate_state(data, *, version):
     def strings(items):
         return isinstance(items, list) and all(isinstance(item, str) and item for item in items)
 
-    def record(item):
+    def record(item, statuses):
         return (
             isinstance(item["id"], str)
-            and item["status"] in STATUS
+            and item["status"] in statuses
             and (item["status"] != "uncertain" or isinstance(item["attempt_id"], str))
-            and (item["status"] != "delivered" or item["receipt"] in {"Message sent.", "observed"})
+            and (
+                item["status"] != "delivered"
+                or item.get("receipt")
+                in ({"Message sent.", "observed"} if version == 1 else {"Message sent."})
+                or (version == 2 and item.get("observation") == "present")
+            )
             and isinstance(item["args"]["text"], str)
         )
 
     batch = data["batch"]
     _check(
-        type(data["schema_version"]) is int
-        and data["schema_version"] == 1
+        type(version) is int
+        and version in (1, 2)
         and strings(data["reported_ids"])
         and (
             batch is None
             or (
-                record(batch)
+                record(batch, STATUS)
                 and strings(batch["comment_ids"])
                 and isinstance(batch["candidates"], dict)
             )
         )
         and all(
-            record(card) and card["id"] == key and isinstance(card["target"], dict)
+            record(card, STATUS if version == 1 else (STATUS - {"ready"}) | {"local_only"})
+            and card["id"] == key
+            and isinstance(card["target"]["comment_id"], str)
+            and isinstance(card["reviewed_draft"], str)
             for key, card in data["cards"].items()
+        )
+        and (
+            version == 1
+            or all(
+                record(closed, {"delivered"})
+                and closed["id"] == key
+                and strings(closed["comment_ids"])
+                for key, closed in data["closed_batches"].items()
+            )
         ),
         "invalid delivery state",
     )
@@ -139,6 +178,7 @@ def _batch_result(data, resumed):
     return {
         **_summary(batch),
         "resumed": resumed,
+        **({"pass_id": batch["pass_id"]} if "pass_id" in batch else {}),
         "review_candidates": [
             candidate for key, candidate in batch["candidates"].items() if key not in done
         ]
@@ -166,6 +206,8 @@ def prepare_cli(cursor, fetch_digest):
                         comment_ids=digest["comment_ids"],
                         candidates={c["comment_id"]: c for c in digest["review_candidates"]},
                     )
+            if data["batch"] and data["batch"]["status"] == "delivered":
+                data["batch"]["pass_id"] = uuid4().hex
             output = _batch_result(data, resumed) if data["batch"] else None
         print(json.dumps(output))
         return 0
@@ -173,11 +215,25 @@ def prepare_cli(cursor, fetch_digest):
         return _diagnostic(exc)
 
 
-def _stage(data, payload):
+def _declares_exact_html(tool):
+    """Check the current session's advertised contract, supplied by its caller."""
+    if not isinstance(tool, dict) or tool.get("name") != EXACT_TOOL:
+        return False
+    schema = tool.get("inputSchema")
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    field = properties.get("exact_html") if isinstance(properties, dict) else None
+    return isinstance(field, dict) and field.get("type") == "boolean"
+
+
+def _stage_and_begin(data, payload):
     batch = data["batch"]
     _check(
         batch and batch["id"] == payload.get("id") and batch["status"] == "delivered",
         "review requires the current acknowledged digest",
+    )
+    _check(
+        "pass_id" in batch and batch["pass_id"] == payload.get("pass_id"),
+        "review requires the active pass",
     )
     review = payload.get("review")
     target = review.get("target") if isinstance(review, dict) else None
@@ -187,21 +243,30 @@ def _stage(data, payload):
         card["target"]["comment_id"] == native_id for card in data["cards"].values()
     ):
         return None
-    result = subprocess.run(
-        [sys.executable, str(REVIEW_COMPOSER)],
-        input=json.dumps({"candidate": candidate, "review": review}),
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode:
-        raise DeliveryError("review composer failed; no card was staged")
-    args = json.loads(result.stdout)
+    args = compose_review_card(candidate, review)
     if args is None:
         return None
-    card = _new_record(args, target=target, reviewed_draft=review["reviewed_draft"])
+    card = _new_record(
+        args, batch_id=batch["id"], target=target, reviewed_draft=review["reviewed_draft"]
+    )
     data["cards"][card["id"]] = card
-    return _summary(card)
+    if not _declares_exact_html(payload.get("tool")):
+        card["status"] = "local_only"
+        return _summary(card)
+    card["exact_tool_declared"] = True
+    return _start_attempt(card)
+
+
+def _start_attempt(record):
+    if "attempt_id" in record:
+        fields = ("attempt_id", "attempted_at", "status", "receipt", "refusal", "observation")
+        record.setdefault("prior_attempts", []).append(
+            {field: record.pop(field) for field in fields if field in record}
+        )
+    record.update(
+        status="uncertain", attempt_id=uuid4().hex, attempted_at=datetime.now(UTC).isoformat()
+    )
+    return {**_summary(record), "args": record["args"]}
 
 
 def _receipt(payload, *, exact_html):
@@ -214,7 +279,7 @@ def _receipt(payload, *, exact_html):
     # Only known pre-transport refusals. Other errors, missing output and
     # timeouts cannot prove that Telegram never accepted the message.
     if is_error is True and isinstance(text, str) and exact_html and text in EXACT_HTML_REFUSALS:
-        return "refused", None
+        return "refused", text
     if (
         is_error is True
         and isinstance(text, str)
@@ -226,7 +291,7 @@ def _receipt(payload, *, exact_html):
             )
         )
     ):
-        return "refused", None
+        return "refused", text
     return "uncertain", None
 
 
@@ -238,52 +303,58 @@ def _command(data, command, payload):
             "digest": _summary(batch) if batch else None,
             "cards": [_summary(card) for card in cards.values()],
         }
-    if command == "stage":
-        return _stage(data, payload)
+    if command == "stage-and-begin":
+        return _stage_and_begin(data, payload)
     key = payload.get("id")
     _check(isinstance(key, str), "pass the saved delivery id")
     record = batch if batch and batch["id"] == key else cards.get(key)
+    if command == "inspect" and record is None:
+        record = data["closed_batches"].get(key)
     _check(record is not None, "unknown delivery id")
     if command == "inspect":
         return record
     if command == "finish":
         _check(record is batch and record["status"] == "delivered", "digest not acknowledged")
         data["reported_ids"] = sorted(set(data["reported_ids"]) | set(batch["comment_ids"]))
+        closed = {k: v for k, v in batch.items() if k not in {"pass_id", "candidates"}}
+        data["closed_batches"][key] = closed
         data["batch"] = None
-        data["cards"] = {k: c for k, c in cards.items() if c["status"] != "delivered"}
         return {"status": "finished"}
     if command == "begin":
+        _check(record is batch, "review cards cannot be resumed; draft retained locally")
         retry = payload.get("retry") is True
         _check(
             record["status"] == ("refused" if retry else "ready"),
             "delivery is not ready; inspect its status before retrying",
         )
-        if record is not batch:
-            _check(not retry, "review card delivery cannot be retried; draft retained locally")
-            _check(
-                record["args"].get("exact_html") is True,
-                "legacy review card is not exact HTML; draft retained locally",
-            )
-        record.update(
-            status="uncertain", attempt_id=uuid4().hex, attempted_at=datetime.now(UTC).isoformat()
-        )
-        return {**_summary(record), "args": record["args"]}
+        return _start_attempt(record)
     _check(
         record["status"] == "uncertain" and record["attempt_id"] == payload.get("attempt_id"),
         "no matching unresolved delivery attempt",
     )
     if command == "record":
-        status, receipt = _receipt(payload, exact_html=record["args"].get("exact_html") is True)
+        is_card = record is not batch
+        exact = is_card and record.get("exact_tool_declared") is True
+        status, evidence = _receipt(payload, exact_html=exact)
+        if is_card and not exact:
+            # A v1 attempt could have gone through the legacy formatter.
+            status, evidence = "uncertain", None
+        if evidence is not None:
+            record["receipt" if status == "delivered" else "refusal"] = evidence
     else:
         observed = payload.get("observed")
         _check(
             observed in ("present", "absent"),
             "verify the original card or digest in the chat first",
         )
-        status, receipt = ("delivered", "observed") if observed == "present" else ("refused", None)
+        record["observation"] = observed
+        status = "delivered" if observed == "present" else "refused"
     record["status"] = status
-    if receipt:
-        record["receipt"] = receipt
+    if command == "record" and record is batch and status == "delivered":
+        batch["pass_id"] = uuid4().hex
+        result = _batch_result(data, resumed=False)
+        del result["resumed"]
+        return result
     return _summary(record)
 
 
@@ -296,7 +367,8 @@ def _diagnostic(exc):
 def main():
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument(
-        "command", choices=("status", "inspect", "stage", "begin", "record", "resolve", "finish")
+        "command",
+        choices=("status", "inspect", "stage-and-begin", "begin", "record", "resolve", "finish"),
     )
     args = parser.parse_args()
     try:
