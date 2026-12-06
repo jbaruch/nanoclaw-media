@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Fetch and compose one YouTube comment digest.
 
-This executable owns the byte-preserving boundary between the existing
-fetcher and composer. It invokes both with fixed argument vectors and
-passes the fetcher's stdout bytes directly to the composer's stdin.
+This executable owns the boundary between the existing fetcher and composer.
+It invokes both with fixed argument vectors. The legacy modes pass the
+fetcher's stdout bytes directly to the composer's stdin.
 
-Success (exit 0): the composer's JSON object on stdout.
+Success (exit 0): the composer's JSON object on stdout. With
+--include-review-candidates it also contains a review_candidates array of
+{channel_id, video_id, comment_id, source_text} objects from the same fetch.
+With --prepare-delivery, reported native IDs are filtered before composing.
+Stdout is the saved delivery batch (or JSON null for no new comments).
+See youtube_comment_delivery.py for that contract.
 
 Fetcher or composer failure: no stdout, the child diagnostic on stderr,
 and a non-zero exit. The caller must not send or stamp the cursor after a
@@ -14,6 +19,8 @@ non-zero exit.
 
 from __future__ import annotations
 
+import argparse
+import json
 import os
 import subprocess
 import sys
@@ -27,6 +34,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 # than the one Step 3 stamps.
 DEFAULT_CURSOR_PATH = "/workspace/group/state/youtube-comment-check-cursor.json"
 CURSOR_ENV = "YOUTUBE_COMMENT_CHECK_CURSOR"
+CHANNEL_ID = "UCZ8-VX2SiAIBE7guw7NG-Sg"
 
 
 def build_fetch_command(cursor_path: str) -> tuple[str, ...]:
@@ -35,7 +43,7 @@ def build_fetch_command(cursor_path: str) -> tuple[str, ...]:
         sys.executable,
         str(SCRIPT_DIR / "fetch-youtube-comments.py"),
         "--channel-id",
-        "UCZ8-VX2SiAIBE7guw7NG-Sg",
+        CHANNEL_ID,
         "--days",
         "7",
         "--cursor",
@@ -93,8 +101,33 @@ def _launch_failure(stage: str, exc: OSError) -> HandoffResult:
     return HandoffResult(returncode=2, stdout=b"", stderr=message.encode())
 
 
-def handoff(fetch_command: Sequence[str], composer_command: Sequence[str]) -> HandoffResult:
-    """Run fetch then compose, preserving fetch stdout byte-for-byte."""
+def _review_candidates(fetched_stdout: bytes) -> list[dict[str, str]]:
+    """Project the digest-validated fetch result without reading the preview."""
+    return [
+        {
+            "channel_id": CHANNEL_ID,
+            "video_id": video["id"],
+            "comment_id": comment["id"],
+            "source_text": comment["text"],
+        }
+        for video in json.loads(fetched_stdout)["videos"]
+        for comment in video["comments"]
+        if isinstance(video.get("id"), str)
+        and video["id"].strip()
+        and isinstance(comment.get("id"), str)
+        and comment["id"].strip()
+        and comment["text"].strip()
+    ]
+
+
+def handoff(
+    fetch_command: Sequence[str],
+    composer_command: Sequence[str],
+    *,
+    include_review_candidates: bool = False,
+    reported_ids: set[str] | None = None,
+) -> HandoffResult:
+    """Run fetch then compose, preserving raw bytes unless filtering reported IDs."""
     try:
         fetched = subprocess.run(
             fetch_command,
@@ -108,10 +141,43 @@ def handoff(fetch_command: Sequence[str], composer_command: Sequence[str]) -> Ha
     if fetched.returncode != 0:
         return _child_failure("fetcher", fetched.returncode, fetched.stderr)
 
+    raw = fetched.stdout
+    comment_ids = None
+    if reported_ids is not None:
+        try:
+            payload = json.loads(raw)
+            videos = payload["videos"]
+            count = payload["comment_count"]
+            if (
+                type(count) is not int
+                or not isinstance(videos, list)
+                or any(not isinstance(video["comments"], list) for video in videos)
+                or count != sum(len(video["comments"]) for video in videos)
+            ):
+                raise ValueError
+            seen = set(reported_ids)
+            for video in videos:
+                keep = []
+                for comment in video["comments"]:
+                    native_id = comment["id"]
+                    if not isinstance(native_id, str) or not native_id.strip():
+                        raise ValueError
+                    if native_id not in seen:
+                        keep.append(comment)
+                        seen.add(native_id)
+                video["comments"] = keep
+            comment_ids = sorted(seen - reported_ids)
+            payload["comment_count"] = len(comment_ids)
+            raw = json.dumps(payload).encode()
+        except (KeyError, TypeError, ValueError, RecursionError):
+            return HandoffResult(
+                2, b"", b"prepare-youtube-comment-message: invalid native IDs or fetch result\n"
+            )
+
     try:
         composed = subprocess.run(
             composer_command,
-            input=fetched.stdout,
+            input=raw,
             capture_output=True,
             check=False,
             shell=False,
@@ -122,15 +188,45 @@ def handoff(fetch_command: Sequence[str], composer_command: Sequence[str]) -> Ha
     if composed.returncode != 0:
         return _child_failure("composer", composed.returncode, composed.stderr)
 
+    stdout = composed.stdout
+    if include_review_candidates:
+        digest = json.loads(stdout)
+        digest["review_candidates"] = _review_candidates(raw)
+        if comment_ids is not None:
+            digest["comment_ids"] = comment_ids
+        stdout = (json.dumps(digest) + "\n").encode()
+
     return HandoffResult(
         returncode=0,
-        stdout=composed.stdout,
+        stdout=stdout,
         stderr=fetched.stderr + composed.stderr,
     )
 
 
 def main() -> int:
-    result = handoff(build_fetch_command(resolve_cursor_path()), COMPOSER_COMMAND)
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--include-review-candidates", action="store_true")
+    mode.add_argument("--prepare-delivery", action="store_true")
+    args = parser.parse_args()
+    cursor = resolve_cursor_path()
+    if args.prepare_delivery:
+        from youtube_comment_delivery import prepare_cli
+
+        return prepare_cli(
+            Path(cursor),
+            lambda reported: handoff(
+                build_fetch_command(cursor),
+                COMPOSER_COMMAND,
+                include_review_candidates=True,
+                reported_ids=reported,
+            ),
+        )
+    result = handoff(
+        build_fetch_command(cursor),
+        COMPOSER_COMMAND,
+        include_review_candidates=args.include_review_candidates,
+    )
     sys.stdout.buffer.write(result.stdout)
     sys.stderr.buffer.write(result.stderr)
     return result.returncode

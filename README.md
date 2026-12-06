@@ -51,6 +51,7 @@ The skills read and write files under the shared `/workspace/group/` mount:
 | `imdb-ratings.csv` | read | owner-uploaded |
 | `state/entertainment-sync-cursor.json` | read+write | this plugin (cadence cursor) |
 | `state/youtube-comment-check-cursor.json` | read+write | this plugin (cadence cursor) |
+| `state/youtube-comment-check-cursor.json.delivery` | read+write | YouTube comment check (delivery state and pending reviews) |
 
 Owner-uploaded files degrade gracefully when absent (ladder-fallback). Intra-cluster reads (`recommend-shows` ← `trakt-history.json`) resolve because all producing/consuming skills ship in this plugin.
 

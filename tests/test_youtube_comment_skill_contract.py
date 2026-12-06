@@ -18,6 +18,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSER = REPO_ROOT / "skills/youtube-comment-check/scripts/compose-youtube-comment-message.py"
+REVIEW_COMPOSER = COMPOSER.with_name("compose-youtube-comment-review.py")
 HANDOFF = REPO_ROOT / "skills/youtube-comment-check/scripts/prepare-youtube-comment-message.py"
 SKILL_PATH = REPO_ROOT / "skills/youtube-comment-check/SKILL.md"
 SENTINEL_NAME = "composer-did-not-execute"
@@ -373,7 +374,76 @@ def test_handoff_success_returns_exact_composer_output(tmp_path: Path) -> None:
     assert result.stdout == composed.stdout.encode()
 
 
-def test_fetch_failure_emits_no_sendable_payload_or_stamp(tmp_path: Path) -> None:
+def test_review_handoff_preserves_raw_text_and_native_target(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
+    handoff = _load_handoff()
+    fetch = tmp_path / "fetch.py"
+    fixture = _two_video_three_comment()
+    video = fixture["videos"][0]
+    video["id"] = "dQw4w9WgXcQ"
+    video["url"] = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    praise, question = video["comments"]
+    praise["id"] = "UgxPraise"
+    source_text = "x" * 501 + "\nWhere’s the <example> & notes?"
+    question.update(id="UgxQuestion", thread_id="thread-2", text=source_text)
+    _write_script(fetch, f"print({json.dumps(fixture, ensure_ascii=False)!r})\n")
+    monkeypatch.setattr(handoff, "build_fetch_command", lambda _: (sys.executable, str(fetch)))
+    monkeypatch.setattr(sys, "argv", [str(HANDOFF), "--include-review-candidates"])
+
+    assert handoff.main() == 0
+    output = json.loads(capsys.readouterr().out)
+    target = {
+        "channel_id": handoff.CHANNEL_ID,
+        "video_id": "dQw4w9WgXcQ",
+        "comment_id": "UgxQuestion",
+    }
+    candidate = {**target, "source_text": source_text}
+    assert output.pop("review_candidates") == [
+        {**target, "comment_id": "UgxPraise", "source_text": "great talk"},
+        candidate,
+    ]
+    assert output == json.loads(_run(fixture).stdout)
+    assert "Where’s the" not in output["message"]
+
+    composed = subprocess.run(
+        [sys.executable, str(REVIEW_COMPOSER)],
+        input=json.dumps(
+            {"candidate": candidate, "review": {"target": target, "reviewed_draft": "Thanks!"}}
+        ),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    )
+    card = json.loads(composed.stdout)
+    assert set(card) == {"text", "buttons", "exact_html"}
+    assert card["exact_html"] is True
+    assert "&amp;lc=UgxQuestion" in card["text"]
+    assert card["text"].endswith("\n\n<blockquote>Thanks!</blockquote>")
+
+
+def test_review_handoff_stays_quiet_with_no_comments(tmp_path: Path) -> None:
+    handoff = _load_handoff()
+    fetch = tmp_path / "fetch.py"
+    _write_script(fetch, 'print(\'{"comment_count":0,"videos":[]}\')\n')
+    result = handoff.handoff(
+        (sys.executable, str(fetch)),
+        (sys.executable, str(COMPOSER)),
+        include_review_candidates=True,
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == {
+        "comment_count": 0,
+        "message": None,
+        "review_candidates": [],
+    }
+
+
+@pytest.mark.parametrize("include_review_candidates", [False, True])
+def test_fetch_failure_emits_no_sendable_payload_or_stamp(
+    tmp_path: Path, include_review_candidates: bool
+) -> None:
     handoff = _load_handoff()
     fetch = tmp_path / "fetch.py"
     composer = tmp_path / "composer.py"
@@ -385,6 +455,7 @@ def test_fetch_failure_emits_no_sendable_payload_or_stamp(tmp_path: Path) -> Non
     result = handoff.handoff(
         (sys.executable, str(fetch)),
         (sys.executable, str(composer)),
+        include_review_candidates=include_review_candidates,
     )
 
     assert result.returncode == 7
@@ -394,7 +465,10 @@ def test_fetch_failure_emits_no_sendable_payload_or_stamp(tmp_path: Path) -> Non
     assert not cursor.exists()
 
 
-def test_composer_failure_emits_no_sendable_payload_or_stamp(tmp_path: Path) -> None:
+@pytest.mark.parametrize("include_review_candidates", [False, True])
+def test_composer_failure_emits_no_sendable_payload_or_stamp(
+    tmp_path: Path, include_review_candidates: bool
+) -> None:
     handoff = _load_handoff()
     fetch = tmp_path / "fetch.py"
     composer = tmp_path / "composer.py"
@@ -411,6 +485,7 @@ def test_composer_failure_emits_no_sendable_payload_or_stamp(tmp_path: Path) -> 
     result = handoff.handoff(
         (sys.executable, str(fetch)),
         (sys.executable, str(composer)),
+        include_review_candidates=include_review_candidates,
     )
 
     assert result.returncode == 9
@@ -436,6 +511,7 @@ def test_skill_runs_handoff_before_send_and_stamp() -> None:
     assert handoff not in step3
     assert "stamp-cursor.py" in step3
     assert "Do not run Step 3" in step2
+    assert "before stamping" in step2 and "resumed a saved batch" in step2
     assert "🎬" not in step2
 
 
