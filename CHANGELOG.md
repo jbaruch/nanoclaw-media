@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.85 — 2026-12-07
+
+- chore(deps): update jbaruch/coding-policy digest to 464ad35 (#115)
+
 ## 0.1.84 — 2026-12-07
 
 - fix(youtube): preserve full comments and exact owner review drafts (#114)
