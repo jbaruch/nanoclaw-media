@@ -74,6 +74,23 @@ def test_decide_no_wake_within_cadence(precheck, tmp_path):
     assert result["data"]["cadence_hours"] == pytest.approx(144.0)
 
 
+def test_v2_cadence_uses_completion_not_the_fetch_watermark(precheck, tmp_path):
+    cursor = tmp_path / "cursor.json"
+    cursor.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "last_run": "2026-05-02T03:10:00Z",
+                "fetch_started_at": "2026-05-02T03:00:00Z",
+            }
+        )
+    )
+    now = datetime(2026, 5, 8, 3, 5, tzinfo=UTC)
+    result = precheck.decide(now, cursor)
+    assert result["wake_agent"] is False
+    assert result["data"]["reason"] == "within_cadence"
+
+
 def test_decide_wakes_when_cadence_elapsed(precheck, tmp_path):
     cursor = tmp_path / "cursor.json"
     cursor.write_text(json.dumps({"schema_version": 1, "last_run": "2026-04-23T03:00:00Z"}))

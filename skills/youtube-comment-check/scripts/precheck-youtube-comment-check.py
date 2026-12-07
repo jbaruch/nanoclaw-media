@@ -43,7 +43,7 @@ from pathlib import Path
 # jbaruch/nanoclaw-admin#353.
 CADENCE = timedelta(days=6)
 DEFAULT_CURSOR_PATH = "/workspace/group/state/youtube-comment-check-cursor.json"
-SUPPORTED_SCHEMA_VERSION = 1
+SUPPORTED_SCHEMA_VERSION = 2
 
 
 def _parse_iso(value: str) -> datetime | None:
@@ -86,8 +86,8 @@ def _read_cursor(path: Path) -> tuple[str | None, str | None]:
     if not isinstance(data, dict):
         return None, f"cursor root is {type(data).__name__}; expected object"
     schema = data.get("schema_version")
-    if schema != SUPPORTED_SCHEMA_VERSION:
-        return None, f"cursor schema_version={schema!r}; expected {SUPPORTED_SCHEMA_VERSION}"
+    if schema not in (1, SUPPORTED_SCHEMA_VERSION):
+        return None, "unsupported cursor schema_version; run a successful check to refresh it"
     last_run = data.get("last_run")
     if not isinstance(last_run, str):
         return None, f"cursor last_run is {type(last_run).__name__}; expected string"
