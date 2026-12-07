@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.84 — 2026-12-07
+
+- fix(youtube): preserve full comments and exact owner review drafts (#114)
+
 ## 0.1.83 — 2026-12-06
 
 - Show truthful YouTube comment previews and exact permalinks (#113)
