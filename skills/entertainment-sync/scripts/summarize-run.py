@@ -4,7 +4,7 @@
 Usage:
     summarize-run.py --date YYYY-MM-DD --failed STEPS [--surfaced]
 
-`--failed` lists the failed step numbers (1-5) as a comma list, or `none`;
+`--failed` lists the failed step numbers (1-4) as a comma list, or `none`;
 every other step counts as ran. `--surfaced` means at least one inner skill
 sent the operator something.
 
@@ -12,7 +12,7 @@ Stdout, one JSON line:
     {"advance_cursor": bool, "internal": "<internal>entertainment-sync ran ...</internal>"}
 
 `advance_cursor` is true only when no step failed. `internal` is the exact
-line Step 8 emits: `clean` or `surfaced` for a full run, otherwise
+line Step 7 emits: `clean` or `surfaced` for a full run, otherwise
 `partial — ran <steps>; failed <steps>`.
 
 `--date` must be the canonical `YYYY-MM-DD` form.
@@ -28,7 +28,7 @@ import re
 import sys
 from datetime import date
 
-STEPS = (1, 2, 3, 4, 5)
+STEPS = (1, 2, 3, 4)
 CANONICAL_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -73,7 +73,7 @@ def main(argv: list[str]) -> int:
     except ValueError as exc:
         sys.stderr.write(
             f"summarize-run: {exc}; pass --date YYYY-MM-DD and --failed as a comma list "
-            "of steps 1-5 or `none`\n"
+            "of steps 1-4 or `none`\n"
         )
         return 2
     print(json.dumps(summarize(args.date, failed, args.surfaced), ensure_ascii=False))

@@ -46,14 +46,14 @@ def test_a_trakt_failure_still_reports_the_steps_that_ran(summarize_run, capsys)
     assert json.loads(out) == {
         "advance_cursor": False,
         "internal": "<internal>entertainment-sync ran 2026-10-18: "
-        "partial — ran 2, 3, 4, 5; failed 1</internal>",
+        "partial — ran 2, 3, 4; failed 1</internal>",
     }
 
 
 def test_failed_steps_are_sorted_and_deduplicated(summarize_run, capsys):
     code, out, _ = _run(summarize_run, capsys, "--date", "2026-10-18", "--failed", "4,1,4")
     assert code == 0
-    assert "partial — ran 2, 3, 5; failed 1, 4" in json.loads(out)["internal"]
+    assert "partial — ran 2, 3; failed 1, 4" in json.loads(out)["internal"]
 
 
 @pytest.mark.parametrize(
@@ -63,7 +63,7 @@ def test_failed_steps_are_sorted_and_deduplicated(summarize_run, capsys):
         ["--date", "20261018", "--failed", "none"],
         ["--date", "2026-W42-7", "--failed", "none"],
         ["--date", "2026-13-40", "--failed", "none"],
-        ["--date", "2026-10-18", "--failed", "6"],
+        ["--date", "2026-10-18", "--failed", "5"],
     ],
     ids=["bad-date", "compact-date", "iso-week-date", "impossible-date", "unknown-step"],
 )

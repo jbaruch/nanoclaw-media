@@ -7,7 +7,6 @@
   "trust_boundary_paths": [
     ".github/workflows/*",
     ".github/fleet-review-enabled",
-    "skills/audible-backup/*",
     "skills/check-watchlist/*",
     "skills/entertainment-sync/*",
     "skills/trakt-watch-history/*",

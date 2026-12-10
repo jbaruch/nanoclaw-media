@@ -13,8 +13,7 @@ Per-chat overlay tile. Install via NanoClaw's `containerConfig.additionalTiles` 
 3. **Audiobook recommendations** — filters the Audible library by genre/rating, finds series continuations and new releases from favorite authors
 4. **Watchlist release checks** — nightly check of `watchlist.json`, Telegram notification when a tracked show is released
 5. **YouTube comment digest** — weekly fetch of new comments on the owner's channel, per-video summary when anything is new (silent otherwise)
-6. **Audible backup** — backs up new audiobook purchases and appends them to `books-library.csv`
-7. **Weekly entertainment refresh** — the `entertainment-sync` cadence companion runs the Trakt pull + watchlist check + recommendations + Audible sync on a weekly schedule
+6. **Weekly entertainment refresh** — the `entertainment-sync` cadence companion runs the Trakt pull + watchlist check + recommendations on a weekly schedule
 
 ## Installation
 
@@ -46,7 +45,7 @@ The skills read and write files under the shared `/workspace/group/` mount:
 |------|--------|-------|
 | `trakt-history.json` | write (`entertainment-sync`/`trakt-watch-history`), read (`recommend-shows`) | this plugin |
 | `watchlist.json` | write (`recommend-shows` adds entries, `check-watchlist` stamps verdicts), read (`check-watchlist`) | this plugin ([schema](skills/check-watchlist/state-schema.md)) |
-| `books-library.csv` | write (`audible-backup`), read (`recommend-books`) | this plugin |
+| `books (1).json` in the NAS audiobook archive | read (`recommend-books`) | the daily Audible backup job on the Mac mini |
 | `netflix-history.csv` | read | owner-uploaded |
 | `imdb-ratings.csv` | read | owner-uploaded |
 | `state/entertainment-sync-cursor.json` | read+write | this plugin (cadence cursor) |
@@ -72,7 +71,6 @@ Owner-uploaded files degrade gracefully when absent (ladder-fallback). Intra-clu
 | [check-watchlist](skills/check-watchlist/SKILL.md) | Nightly check (cron `30 9 * * *`) of tracked shows in `watchlist.json`; Telegram notification when any have been released. |
 | [youtube-comment-check](skills/youtube-comment-check/SKILL.md) | Weekly fetch (cron `45 10 * * 0`) of new comments on the owner's YouTube channel; per-video summary when new comments appear, silent otherwise. |
 | [youtube-upload](skills/youtube-upload/SKILL.md) | Owner-authorized Short upload and schedule read-back through OneCLI OAuth. YouTube Studio remains the scheduling fallback until the prerequisites in [Media #110](https://github.com/jbaruch/nanoclaw-media/issues/110) are verified. |
-| [audible-backup](skills/audible-backup/SKILL.md) | Backs up new Audible purchases, decrypts to M4B, and appends to `books-library.csv`. |
 
 ## Status
 
