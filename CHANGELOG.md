@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.86 — 2026-12-10
+
+- chore(audible): drop the never-used audible-backup skill (#117)
+
 ## 0.1.85 — 2026-12-07
 
 - chore(deps): update jbaruch/coding-policy digest to 464ad35 (#115)
