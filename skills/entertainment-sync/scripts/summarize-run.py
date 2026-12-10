@@ -4,7 +4,7 @@
 Usage:
     summarize-run.py --date YYYY-MM-DD --failed STEPS [--surfaced]
 
-`--failed` lists the failed step numbers (1-5) as a comma list, or `none`;
+`--failed` lists the failed step numbers (1-4) as a comma list, or `none`;
 every other step counts as ran. `--surfaced` means at least one inner skill
 sent the operator something.
 
@@ -28,7 +28,7 @@ import re
 import sys
 from datetime import date
 
-STEPS = (1, 2, 3, 4, 5)
+STEPS = (1, 2, 3, 4)
 CANONICAL_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 

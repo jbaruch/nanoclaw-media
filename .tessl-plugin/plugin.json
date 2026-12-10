@@ -10,8 +10,7 @@
     "skills/trakt-watch-history",
     "skills/check-watchlist",
     "skills/youtube-comment-check",
-    "skills/youtube-upload",
-    "skills/audible-backup"
+    "skills/youtube-upload"
   ],
   "rules": [
     "rules/skill-script-paths.md"
