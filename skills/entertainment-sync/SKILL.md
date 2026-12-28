@@ -3,15 +3,15 @@ name: entertainment-sync
 description: "Weekly entertainment refresh: pulls Trakt watch history, checks watchlist for releases, runs show + book recs. Triggers: 'entertainment sync', 'weekly entertainment', 'sync trakt recs', 'refresh entertainment'."
 cadence: "0 10 * * 0"
 # agentModel renewal: no scanner tracks this pin. Re-check it on each new Claude model release and bump it in its own PR.
-
-Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
-
-For each typed Skill call, substitute the registered name for the indicated skill from its provider: `check-watchlist` from `jbaruch/nanoclaw-media`, `recommend-shows` from `jbaruch/nanoclaw-media`, `recommend-books` from `jbaruch/nanoclaw-media`. Use the name listed by the running agent. Report an unavailable skill.
 agentModel: "claude-sonnet-5-5"
 script: "scripts/precheck-entertainment-sync.py"
 ---
 
 # Entertainment Sync
+
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
+
+For each typed Skill call, substitute the registered name for the indicated skill from its provider: `check-watchlist` from `jbaruch/nanoclaw-media`, `recommend-shows` from `jbaruch/nanoclaw-media`, `recommend-books` from `jbaruch/nanoclaw-media`. Use the name listed by the running agent. Report an unavailable skill.
 
 Process steps in order. Do not skip ahead.
 

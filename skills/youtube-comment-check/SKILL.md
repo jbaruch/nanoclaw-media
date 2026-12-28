@@ -3,13 +3,13 @@ name: youtube-comment-check
 description: "Weekly fetch of recent comments on Baruch's YouTube channel with a per-video digest and private Main reply-review cards. Silent when there are no comments; reports errors. Triggers: 'check youtube comments', 'youtube comment check', 'fetch youtube comments', 'review channel comments'."
 cadence: "45 10 * * 0"
 # agentModel renewal: no scanner tracks this pin. Re-check it on each new Claude model release and bump it in its own PR.
-
-Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
 agentModel: "claude-haiku-5-5"
 script: "scripts/precheck-youtube-comment-check.py"
 ---
 
 # YouTube Comment Check
+
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
 
 **Every step below is mandatory. Execute them in order. Do not skip, reorder, or abbreviate any step.**
 
