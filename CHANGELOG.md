@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.87 — 2026-12-28
+
+- Publish the same committed version to Tessl and ACR independently.
+
 ## 0.1.86 — 2026-12-10
 
 - chore(audible): drop the never-used audible-backup skill (#117)
