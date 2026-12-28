@@ -2,7 +2,7 @@
 
 ## 0.1.87 — 2026-12-28
 
-- Publish the same committed version to Tessl and ACR independently.
+- ci(publish): publish Media to ACR alongside Tessl (#119)
 
 ## 0.1.86 — 2026-12-10
 

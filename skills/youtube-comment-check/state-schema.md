@@ -8,7 +8,7 @@ Per `coding-policy: stateful-artifacts`: every stateful artifact ships a schema 
 
 ## Owner
 
-`tessl__youtube-comment-check` (this skill). The cursor is written exclusively by `scripts/stamp-cursor.py`. No other skill writes it.
+`youtube-comment-check` (this skill). The cursor is written exclusively by `scripts/stamp-cursor.py`. No other skill writes it.
 
 ## Readers
 

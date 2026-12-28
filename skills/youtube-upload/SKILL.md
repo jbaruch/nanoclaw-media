@@ -5,6 +5,8 @@ description: Upload and schedule one owner-approved YouTube Short through the On
 
 # YouTube Short Upload
 
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
+
 Process steps in order. Do not skip ahead.
 
 ## Step 1 — Verify readiness
@@ -15,7 +17,7 @@ Gather the local video and JPEG/PNG thumbnail paths, title, description, tags, a
 
 ## Step 2 — Run the uploader
 
-Run `/home/node/.claude/skills/tessl__youtube-upload/scripts/upload-youtube-short.py` with Python 3. Pass `--video`, `--thumbnail`, `--title`, `--description`, one `--tag` per tag, and `--publish-at` as an RFC 3339 time with seconds. Pass the owner's values as literal arguments. OneCLI supplies OAuth and handles its existing approvals.
+Run `${SKILL_MOUNT}youtube-upload/scripts/upload-youtube-short.py` with Python 3. Pass `--video`, `--thumbnail`, `--title`, `--description`, one `--tag` per tag, and `--publish-at` as an RFC 3339 time with seconds. Pass the owner's values as literal arguments. OneCLI supplies OAuth and handles its existing approvals.
 
 Exit 0 returns JSON with `id`, `privacyStatus`, and `publishAt`. Report the read-back values as the API schedule, not as proof of public release. Exit 2 means the input was rejected. Exit 1 returns an `error` and any known video ID and last observed status. Report those values and stop. Do not rerun the uploader or switch to the Studio upload route after an uncertain or partial upload. Reconcile the OneCLI approval and any existing video in Studio first. Finish here.
 

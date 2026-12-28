@@ -15,9 +15,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MOUNT_PATH = re.compile(
-    r"/home/node/\.claude/skills/tessl__([A-Za-z0-9_-]+)/scripts/([^\s`'\"\\)]+)"
-)
+MOUNT_PATH = re.compile(r"\$\{SKILL_MOUNT\}([A-Za-z0-9_-]+)/scripts/([^\s`'\"\\)]+)")
 
 
 def _declared_skills() -> set[str]:

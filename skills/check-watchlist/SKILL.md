@@ -3,6 +3,8 @@ name: check-watchlist
 description: Checks tracked upcoming TV shows in watchlist.json and sends a Telegram notification message via MCP when any have been released. Use when running nightly release checks, monitoring streaming release dates, or checking whether new episodes or shows from a watchlist are now available to watch. Fires nightly via its own scheduled_tasks row (post-#404).
 cadence: "30 9 * * *"
 # agentModel renewal: no scanner tracks this pin. Re-check it on each new Claude model release and bump it in its own PR.
+
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
 agentModel: "claude-haiku-5-5"
 script: "scripts/check-watchlist-precheck.py"
 ---
@@ -28,7 +30,7 @@ Proceed immediately to Step 2.
 Run the in-container verifier:
 
 ```bash
-python3 /home/node/.claude/skills/tessl__check-watchlist/scripts/verify-release.py
+python3 "${SKILL_MOUNT}check-watchlist/scripts/verify-release.py"
 ```
 
 It resolves a bounded batch of unnotified entries against a structured source under a hard wall-clock budget, stamps `last_checked`/`last_verdict` on the entries it resolved, and prints one JSON line: `results[]` of `{title, verdict, detail, premiere_date, platform, checked}` plus `stats`. Bounds, source, and matching rule: `skills/check-watchlist/scripts/verify-release.py` module docstring.
@@ -86,7 +88,7 @@ Send it via `mcp__nanoclaw__send_message` (standalone, not a reply — this is a
 ```
 
 ```bash
-python3 /home/node/.claude/skills/tessl__check-watchlist/scripts/mark-entry.py \
+python3 "${SKILL_MOUNT}check-watchlist/scripts/mark-entry.py" \
   --input /tmp/check-watchlist-mark.json
 ```
 
@@ -107,7 +109,7 @@ For each title Step 3 classified as cancelled, write the request to `/tmp/check-
 ```
 
 ```bash
-python3 /home/node/.claude/skills/tessl__check-watchlist/scripts/mark-entry.py \
+python3 "${SKILL_MOUNT}check-watchlist/scripts/mark-entry.py" \
   --input /tmp/check-watchlist-mark.json
 ```
 
