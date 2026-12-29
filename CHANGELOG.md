@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.88 — 2026-12-29
+
+- Clarify watchlist search limits, weekly sync failure reporting, and book recommendation exclusions.
+
 ## 0.1.87 — 2026-12-28
 
 - ci(publish): publish Media to ACR alongside Tessl (#119)

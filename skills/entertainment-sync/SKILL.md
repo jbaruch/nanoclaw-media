@@ -13,45 +13,39 @@ Process steps in order. Do not skip ahead.
 
 Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
 
-For each typed Skill call, substitute the registered name for the indicated skill from its provider: `check-watchlist` from `jbaruch/nanoclaw-media`, `recommend-shows` from `jbaruch/nanoclaw-media`, `recommend-books` from `jbaruch/nanoclaw-media`. Use the name listed by the running agent. Report an unavailable skill.
+For each typed Skill call, substitute the registered name for the indicated skill from its provider: `check-watchlist` from `jbaruch/nanoclaw-media`, `recommend-shows` from `jbaruch/nanoclaw-media`, `recommend-books` from `jbaruch/nanoclaw-media`. Use the name listed by the running agent. Treat an unavailable skill as a failed invocation.
 
-A failed step does not stop the run: surface it and continue. Track each step as ran or failed for Step 5.
-
-A step failed when its script exits non-zero or its `Skill(...)` invocation fails, and also when the inner skill reports an operational error itself: it surfaced an error message, or its own closing line reports an error instead of a clean or surfaced run.
-
-Run silently. Each inner skill handles its own surfacing. The wrapper adds no surfaces beyond cadence-cursor management.
+For Steps 1–4, mark script or invocation failures and inner operational errors as failed, then continue. Count an inner error even if only its closing line reports it. Send each failure once. If the inner skill already notified the operator, skip the duplicate. Otherwise use `mcp__nanoclaw__send_message`. Count all other steps as successful.
 
 Fire-time precheck (`scripts/precheck-entertainment-sync.py`) gates wake-ups by the weekly cadence cap. See `references/cadence-rationale.md`.
 
 ## Step 1 — Refresh Trakt watch history
 
-Run the in-container fetch script (routes through the OneCLI gateway, writes `/workspace/group/trakt-history.json` on success):
+Before fetching, check whether `/workspace/group/trakt-history.json` exists. A missing file means no prior sync. Run the in-container fetch script (routes through the OneCLI gateway, writes `/workspace/group/trakt-history.json` on success):
 
 ```bash
 python3 "${SKILL_MOUNT}trakt-watch-history/scripts/trakt-watch-history.py"
 ```
 
-Silent on success. Report on error (stdout `{"error": ...}` / non-zero exit) or `total_shows: 0` (if sync hasn't run yet, skip silently).
-
-If the script fails, surface its stdout/stderr verbatim via `mcp__nanoclaw__send_message`, mark Step 1 failed, and proceed to Step 2. Otherwise mark Step 1 ran and proceed to Step 2.
+On `{"error": ...}` or non-zero exit, report the diagnostic and mark Step 1 failed. On success count Step 1 as ran. Report `stats.total_shows: 0` only if a prior history file existed. Proceed to Step 2 in all cases.
 
 ## Step 2 — Check watchlist
 
-Invoke `Skill(skill: "<registered check-watchlist name>")`. Inner skill notifies on released shows; silent otherwise.
+Invoke `Skill(skill: "<registered check-watchlist name>")`. The inner skill sends release alerts and diagnostics.
 
-If invocation fails, surface verbatim via `mcp__nanoclaw__send_message` and mark Step 2 failed. Proceed to Step 3.
+Proceed to Step 3.
 
 ## Step 3 — Show recommendations
 
-Invoke `Skill(skill: "<registered recommend-shows name>")` even when Step 1 failed. Sends on good matches; silent otherwise.
+Invoke `Skill(skill: "<registered recommend-shows name>")` even when Step 1 failed. The inner skill sends matching recommendations.
 
-If invocation fails, surface via `mcp__nanoclaw__send_message` and mark Step 3 failed. Proceed to Step 4.
+Proceed to Step 4.
 
 ## Step 4 — Book recommendations
 
-Invoke `Skill(skill: "<registered recommend-books name>")`. Sends on good matches; silent otherwise.
+Invoke `Skill(skill: "<registered recommend-books name>")`. The inner skill sends matching recommendations.
 
-If invocation fails, surface via `mcp__nanoclaw__send_message` and mark Step 4 failed. Proceed to Step 5.
+Proceed to Step 5.
 
 ## Step 5 — Summarize the run
 
@@ -63,7 +57,7 @@ python3 "${SKILL_MOUNT}entertainment-sync/scripts/summarize-run.py" \
 ```
 
 - Replace `none` with the failed step numbers as a comma list when any step failed, e.g. `--failed 1,3`
-- Append `--surfaced` when any inner skill sent the operator something
+- Append `--surfaced` only for messages sent by an inner skill, including its own errors. Exclude wrapper notices.
 
 Stdout: `{"advance_cursor": bool, "internal": "<internal>…</internal>"}`. Proceed to Step 6.
 

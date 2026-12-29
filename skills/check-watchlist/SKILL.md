@@ -49,7 +49,7 @@ Per verdict:
 
 On a non-zero exit or an `{"error": ...}` payload, surface the script's stdout/stderr verbatim via `mcp__nanoclaw__send_message` and finish here.
 
-A `write_skipped` field means the record is at a `schema_version` this skill cannot write. Surface it verbatim, deliver nothing, mark nothing, and finish here.
+A `write_skipped` field means the record is at a `schema_version` this skill cannot write. Surface it verbatim via `mcp__nanoclaw__send_message`, deliver nothing, mark nothing, and finish here.
 
 A `write_error` field is a warning, not a failure. Surface it verbatim via `mcp__nanoclaw__send_message` now, then continue.
 
@@ -59,7 +59,7 @@ Proceed immediately to Step 3.
 
 ## Step 3 — Resolve unknowns
 
-For each `unknown` result, run **one** `WebSearch` call, at most 3 across the whole run. Report any beyond the third as unresolved; do not silently drop them. Skip results whose `detail` is `title_missing`:
+For each `unknown` result, run **one** `WebSearch` call, at most 3 across the whole run. Skip `title_missing` before counting. Return titles beyond the third as unresolved in `<internal>` output only. Keep them out of Telegram.
 
 ```
 "[title]" release date [current year] [next year] [expected year, if different] streaming
@@ -67,7 +67,7 @@ For each `unknown` result, run **one** `WebSearch` call, at most 3 across the wh
 
 Derive the years from the run date in UTC — never hardcode them.
 
-Use `WebSearch` only. Do not open pages, do not spawn a subagent, do not shell out. Never substitute another tool for it. **If the `WebSearch` tool is not available in this container, skip this step entirely** and treat every `unknown` as not released.
+Use `WebSearch` only. Do not open pages, do not spawn a subagent, do not shell out. Never substitute another tool for it. **If the `WebSearch` tool is not available in this container, treat every `unknown` as not released and proceed to Step 4**.
 
 Classify each searched title:
 - **Released** — the search clearly shows it is out on the platform the entry tracks. Carry it into Step 4.
@@ -118,7 +118,7 @@ python3 "${SKILL_MOUNT}check-watchlist/scripts/mark-entry.py" \
   --input /tmp/check-watchlist-mark.json
 ```
 
-Do NOT notify Baruch. On the first non-zero exit, surface the script's `error` verbatim, mark no further titles, and finish the skill there. If Step 3 classified no title as cancelled, do nothing here.
+Do NOT notify Baruch. On the first non-zero exit, surface the script's `error` verbatim, mark no further titles, and finish the skill there. If Step 3 classified no title as cancelled, finish here.
 
 Finish here. Shows that are not out stay silent and untouched beyond the verifier's own `last_checked` stamp.
 
