@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,7 +17,7 @@ def _load(name: str, relpath: str):
 
 
 @pytest.fixture
-def verify_release():
+def verify_release(monkeypatch):
     """Load check-watchlist/scripts/verify-release.py.
 
     The script reads `CHECK_WATCHLIST_PATH` and `TVMAZE_API_BASE` at
@@ -25,10 +26,12 @@ def verify_release():
     to drive the TVmaze lookup / failure branches without real requests,
     and freeze `module.datetime` so the released-vs-unreleased
     comparison doesn't depend on the run date."""
-    return _load(
+    module = _load(
         "verify_release_under_test",
         "skills/check-watchlist/scripts/verify-release.py",
     )
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    return module
 
 
 @pytest.fixture

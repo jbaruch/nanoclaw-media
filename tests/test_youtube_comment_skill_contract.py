@@ -441,14 +441,13 @@ def test_review_handoff_stays_quiet_with_no_comments(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("include_review_candidates", [False, True])
-def test_fetch_failure_emits_no_sendable_payload_or_stamp(
+def test_fetch_failure_emits_no_sendable_payload(
     tmp_path: Path, include_review_candidates: bool
 ) -> None:
     handoff = _load_handoff()
     fetch = tmp_path / "fetch.py"
     composer = tmp_path / "composer.py"
     composer_ran = tmp_path / "composer-ran"
-    cursor = tmp_path / "cursor.json"
     _write_script(fetch, "import sys\nsys.stderr.write('fetch failed\\n')\nsys.exit(7)\n")
     _write_script(composer, f"from pathlib import Path\nPath({str(composer_ran)!r}).touch()\n")
 
@@ -462,17 +461,15 @@ def test_fetch_failure_emits_no_sendable_payload_or_stamp(
     assert result.stdout == b""
     assert result.stderr == b"fetch failed\n"
     assert not composer_ran.exists()
-    assert not cursor.exists()
 
 
 @pytest.mark.parametrize("include_review_candidates", [False, True])
-def test_composer_failure_emits_no_sendable_payload_or_stamp(
+def test_composer_failure_emits_no_sendable_payload(
     tmp_path: Path, include_review_candidates: bool
 ) -> None:
     handoff = _load_handoff()
     fetch = tmp_path / "fetch.py"
     composer = tmp_path / "composer.py"
-    cursor = tmp_path / "cursor.json"
     _write_script(fetch, "import sys\nsys.stdout.write('{bad json')\n")
     _write_script(
         composer,
@@ -491,7 +488,6 @@ def test_composer_failure_emits_no_sendable_payload_or_stamp(
     assert result.returncode == 9
     assert result.stdout == b""
     assert result.stderr == b"compose failed\n"
-    assert not cursor.exists()
 
 
 def test_skill_runs_handoff_before_send_and_stamp() -> None:

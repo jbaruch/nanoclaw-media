@@ -33,7 +33,7 @@ def test_skills_reference_at_least_one_script_path():
     assert _references(), "pattern matched nothing — check MOUNT_PATH against the SKILL.md files"
 
 
-@pytest.mark.parametrize(("caller", "name", "script"), _references())
+@pytest.mark.parametrize(("caller", "name", "script"), sorted(set(_references())))
 def test_script_path_names_a_declared_skill_and_a_co_shipped_script(caller, name, script):
     assert name in _declared_skills(), f"{caller}: {name} is not a declared skill"
     assert (REPO_ROOT / "skills" / name / "scripts" / script).is_file(), (

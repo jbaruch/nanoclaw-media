@@ -95,6 +95,7 @@ def test_creates_a_stamped_record_when_the_file_is_absent(
     written = json.loads(path.read_text())
     assert written["schema_version"] == SCHEMA
     assert written["tracking"][0]["title"] == "New Show"
+    assert written["tracking"][0]["notified"] is False
 
 
 def test_appends_to_a_version_1_record(append_watchlist, monkeypatch, capsys, tmp_path):
@@ -107,12 +108,6 @@ def test_appends_to_a_version_1_record(append_watchlist, monkeypatch, capsys, tm
         "Existing",
         "New Show",
     ]
-
-
-def test_sets_notified_false_on_every_new_entry(append_watchlist, monkeypatch, capsys, tmp_path):
-    path = tmp_path / "watchlist.json"
-    _run(append_watchlist, monkeypatch, capsys, path, [_candidate("New Show")])
-    assert json.loads(path.read_text())["tracking"][0]["notified"] is False
 
 
 def test_carries_only_the_contract_fields(append_watchlist, monkeypatch, capsys, tmp_path):
