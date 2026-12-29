@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.90 — 2026-12-29
+
+- chore(deps): update all non-major dependencies (#118)
+
 ## 0.1.89 — 2026-12-29
 
 - Hand an uncertain YouTube upload to the owner for reconciliation before another attempt.
