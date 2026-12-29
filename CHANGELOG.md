@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.91 — 2026-12-29
+
+- chore(deps): update all non-major dependencies (#118)
+
 ## 0.1.90 — 2026-12-29
 
 - test(ci): audit Media tests and parallelize both Python jobs
