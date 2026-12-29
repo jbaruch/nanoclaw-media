@@ -1,8 +1,6 @@
-"""Every script path a SKILL.md runs resolves to a co-shipped script.
-
-Enforces `rules/skill-script-paths.md`: a `/home/node/.claude/skills/tessl__<name>/
-scripts/<script>` path names a skill declared in the plugin manifest and a file
-at `skills/<name>/scripts/<script>` in this repository.
+"""Each `${SKILL_MOUNT}<skill>/scripts/<file>` command must resolve to
+`skills/<skill>/scripts/<file>` in a declared skill. The mount includes
+the parent directory and the active provider prefix.
 """
 
 from __future__ import annotations
@@ -37,7 +35,7 @@ def test_skills_reference_at_least_one_script_path():
 
 @pytest.mark.parametrize(("caller", "name", "script"), _references())
 def test_script_path_names_a_declared_skill_and_a_co_shipped_script(caller, name, script):
-    assert name in _declared_skills(), f"{caller}: tessl__{name} is not a declared skill"
+    assert name in _declared_skills(), f"{caller}: {name} is not a declared skill"
     assert (REPO_ROOT / "skills" / name / "scripts" / script).is_file(), (
         f"{caller}: skills/{name}/scripts/{script} is not in this repository"
     )

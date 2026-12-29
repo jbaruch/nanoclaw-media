@@ -9,11 +9,11 @@ script: "scripts/precheck-entertainment-sync.py"
 
 # Entertainment Sync
 
+Process steps in order. Do not skip ahead.
+
 Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
 
 For each typed Skill call, substitute the registered name for the indicated skill from its provider: `check-watchlist` from `jbaruch/nanoclaw-media`, `recommend-shows` from `jbaruch/nanoclaw-media`, `recommend-books` from `jbaruch/nanoclaw-media`. Use the name listed by the running agent. Report an unavailable skill.
-
-Process steps in order. Do not skip ahead.
 
 A failed step does not stop the run: surface it and continue. Track each step as ran or failed for Step 5.
 

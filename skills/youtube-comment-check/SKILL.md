@@ -9,9 +9,9 @@ script: "scripts/precheck-youtube-comment-check.py"
 
 # YouTube Comment Check
 
-Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
+Process steps in order. Do not skip ahead. Complete every step in full.
 
-**Every step below is mandatory. Execute them in order. Do not skip, reorder, or abbreviate any step.**
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
 
 Run this check silently. Report only if new comments appear or a tool error surfaces.
 
