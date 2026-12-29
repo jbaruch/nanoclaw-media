@@ -8,7 +8,7 @@ Per `coding-policy: stateful-artifacts`.
 
 ## Owner
 
-`tessl__entertainment-sync`. Cursor written exclusively by `scripts/stamp-cursor.py`.
+`entertainment-sync`. Cursor written exclusively by `scripts/stamp-cursor.py`.
 
 ## Reader
 

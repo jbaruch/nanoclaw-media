@@ -7,12 +7,14 @@ description: Analyzes Baruch's viewing history and explicit ratings across netfl
 
 Process steps in order. Do not skip ahead.
 
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
+
 ## Step 1 — Refresh Trakt History (MANDATORY)
 
 Before reading `trakt-history.json`, refresh it via the in-container fetch script (routes through the OneCLI gateway, writes the file on success):
 
 ```bash
-python3 /home/node/.claude/skills/tessl__trakt-watch-history/scripts/trakt-watch-history.py
+python3 "${SKILL_MOUNT}trakt-watch-history/scripts/trakt-watch-history.py"
 ```
 
 Writes fresh `/workspace/group/trakt-history.json`. Skipping the refresh risks recommending already-watched shows. On fetch failure (stdout `{"error": ...}` / non-zero exit), proceed with the existing file but add this staleness note as the FIRST line of Step 8's output (before pitches): `<i>⚠️ Trakt refresh failed — using cached history as of {mtime, ISO date}. Recommendations may include already-watched titles.</i>`. Do NOT fabricate freshness; do NOT bury the note.
@@ -141,7 +143,7 @@ Write the candidates with the `Write` tool to `/tmp/recommend-shows-watchlist.js
 ```
 
 ```bash
-python3 /home/node/.claude/skills/tessl__recommend-shows/scripts/append-watchlist.py \
+python3 "${SKILL_MOUNT}recommend-shows/scripts/append-watchlist.py" \
   --input /tmp/recommend-shows-watchlist.json
 ```
 

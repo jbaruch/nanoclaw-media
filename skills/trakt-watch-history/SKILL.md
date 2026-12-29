@@ -7,12 +7,14 @@ description: Fetch Trakt.tv watch history (shows, movies, ratings) for analysis 
 
 Process steps in order. Do not skip ahead.
 
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
+
 ## Step 1 — Fetch History
 
 Run the in-container fetch script. It routes Trakt requests through the OneCLI gateway (the gateway injects every Trakt credential — OAuth Bearer and the `trakt-api-key` client id — so the container sends only placeholders), writes `/workspace/group/trakt-history.json` atomically on success, and prints the same record to stdout:
 
 ```bash
-python3 /home/node/.claude/skills/tessl__trakt-watch-history/scripts/trakt-watch-history.py
+python3 "${SKILL_MOUNT}trakt-watch-history/scripts/trakt-watch-history.py"
 ```
 
 The script prints JSON (field names shown schematically, not literal JSON):

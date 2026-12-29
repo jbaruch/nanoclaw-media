@@ -13,8 +13,10 @@ applyTo: "skills/**/SKILL.md — when a skill step runs one of this plugin's scr
 
 ## Co-Shipped Targets
 
-- A step runs a script at `/home/node/.claude/skills/tessl__<name>/scripts/<script>`
-- NanoClaw's container runner installs each skill this plugin declares at `/home/node/.claude/skills/tessl__<name>/`
+Resolve `SKILL_MOUNT` using the loaded skill’s installation prefix as declared in its instructions.
+
+- A step runs a script at `${SKILL_MOUNT}<name>/scripts/<script>`
+- NanoClaw's container runner installs each skill this plugin declares at `${SKILL_MOUNT}<name>/`
 - `<name>` is a skill listed in `.tessl-plugin/plugin.json` `skills`
 - `<script>` is a file at `skills/<name>/scripts/<script>` in this repository
 - A path naming any other skill or file is out of scope

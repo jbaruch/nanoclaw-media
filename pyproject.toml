@@ -10,7 +10,7 @@ addopts = "-ra --strict-markers"
 # skills/*/scripts/ directories; new skill scripts inherit coverage
 # automatically.
 src = ["tests", "skills"]
-include = ["tests/**/*.py", "skills/**/*.py"]
+include = ["tests/**/*.py", "skills/**/*.py", ".github/scripts/**/*.py"]
 line-length = 100
 
 [tool.ruff.lint]

@@ -1,8 +1,6 @@
 # jbaruch/nanoclaw-media
 
-[![tessl](https://img.shields.io/endpoint?url=https%3A%2F%2Fapi.tessl.io%2Fv1%2Fbadges%2Fjbaruch%2Fnanoclaw-media)](https://tessl.io/registry/jbaruch/nanoclaw-media)
-
-Personal entertainment-media skills for NanoClaw. Syncs Trakt watch history, recommends TV shows and audiobooks from your viewing/reading history, checks tracked shows for releases, digests new YouTube channel comments, and backs up Audible purchases — with a weekly cadence companion that drives the recurring pieces.
+Personal entertainment-media skills for NanoClaw. Syncs Trakt watch history, recommends TV shows and audiobooks from your viewing/reading history, checks tracked shows for releases, and digests new YouTube channel comments — with a weekly cadence companion that drives the recurring pieces.
 
 Per-chat overlay tile. Install via NanoClaw's `containerConfig.additionalTiles` mechanism.
 
@@ -16,6 +14,13 @@ Per-chat overlay tile. Install via NanoClaw's `containerConfig.additionalTiles` 
 6. **Weekly entertainment refresh** — the `entertainment-sync` cadence companion runs the Trakt pull + watchlist check + recommendations on a weekly schedule
 
 ## Installation
+
+```sh
+acr install github:jbaruch/nanoclaw-media
+acr realize
+```
+
+If your deployment cannot consume ACR yet, use the legacy Tessl fallback below. Ask the operator to migrate the deployment to ACR when supported.
 
 ```
 tessl install jbaruch/nanoclaw-media
@@ -58,7 +63,7 @@ Owner-uploaded files degrade gracefully when absent (ladder-fallback). Intra-clu
 
 | Rule | Summary |
 |------|---------|
-| [skill-script-paths](rules/skill-script-paths.md) | A skill step runs this plugin's scripts at `/home/node/.claude/skills/tessl__<name>/scripts/<script>`; each path names a declared skill and a co-shipped script, and the script's docstring owns its contract. |
+| [skill-script-paths](rules/skill-script-paths.md) | A skill step runs this plugin's scripts at `${SKILL_MOUNT}<name>/scripts/<script>`; each path names a declared skill and a co-shipped script, and the script's docstring owns its contract. |
 
 ## Skills
 
@@ -77,6 +82,10 @@ Owner-uploaded files degrade gracefully when absent (ladder-fallback). Intra-clu
 - **V1** — migrated the personal-media skill cluster from `nanoclaw-admin` as a standalone per-chat overlay tile (`jbaruch/nanoclaw-admin#296`). Three cadence skills (`entertainment-sync`, `check-watchlist`, `youtube-comment-check`) materialise `scheduled_tasks` rows in chats that load this overlay; the rest are user-driven.
 
 See [CHANGELOG.md](CHANGELOG.md) for version history.
+
+## Publishing
+
+Increase the version in both `.tessl-plugin/plugin.json` and `agent-plugin.yaml` and add the PR title to `CHANGELOG.md`. On merge, Tessl and ACR publish independently from the same commit. Only a change confined to `.github/pull_request_template.md` may keep the current version. The PR check compares the proposed merge with its base.
 
 ## Development dependencies
 

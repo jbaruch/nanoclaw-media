@@ -13,6 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Check proposed merge version
+        if: github.event_name == 'pull_request'
+        env:
+          BEFORE: HEAD^1
+          SOURCE_COMMIT: HEAD
+        run: python3 .github/scripts/release-intent.py
 
       - uses: actions/setup-python@v7
         with:
@@ -27,15 +35,15 @@ jobs:
       # boots fixtures.
       - name: Lint (ruff)
         run: |
-          python -m ruff check tests/ skills/
-          python -m ruff format --check tests/ skills/
+          python -m ruff check tests/ skills/ .github/scripts/
+          python -m ruff format --check tests/ skills/ .github/scripts/
 
       # Type check runs after lint, before tests, per
       # `jbaruch/coding-policy: language-diagnostics` — the same pyright
       # engine the editor surfaces, run headless as a zero-findings gate.
       # `--warnings` makes warnings (not just errors) fail the step's exit code.
       - name: Type check (pyright)
-        run: python -m pyright --warnings skills/ tests/
+        run: python -m pyright --warnings skills/ tests/ .github/scripts/
 
       - name: Pytest
         run: python -m pytest
@@ -58,15 +66,15 @@ jobs:
       # boots fixtures.
       - name: Lint (ruff)
         run: |
-          python -m ruff check tests/ skills/
-          python -m ruff format --check tests/ skills/
+          python -m ruff check tests/ skills/ .github/scripts/
+          python -m ruff format --check tests/ skills/ .github/scripts/
 
       # Type check runs after lint, before tests, per
       # `jbaruch/coding-policy: language-diagnostics` — the same pyright
       # engine the editor surfaces, run headless as a zero-findings gate.
       # `--warnings` makes warnings (not just errors) fail the step's exit code.
       - name: Type check (pyright)
-        run: python -m pyright --warnings skills/ tests/
+        run: python -m pyright --warnings skills/ tests/ .github/scripts/
 
       - name: Pytest
         run: python -m pytest

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.87 — 2026-12-28
+
+- ci(publish): publish Media to ACR alongside Tessl (#119)
+
 ## 0.1.86 — 2026-12-10
 
 - chore(audible): drop the never-used audible-backup skill (#117)

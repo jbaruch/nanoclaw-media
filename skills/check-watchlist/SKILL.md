@@ -1,6 +1,11 @@
 ---
 name: check-watchlist
-description: Checks tracked upcoming TV shows in watchlist.json and sends a Telegram notification message via MCP when any have been released. Use when running nightly release checks, monitoring streaming release dates, or checking whether new episodes or shows from a watchlist are now available to watch. Fires nightly via its own scheduled_tasks row (post-#404).
+description: >
+  Check TV premieres against watchlist.json, verify streaming availability,
+  send Telegram release alerts via MCP, and record releases and cancellations.
+  Use for nightly release checks, streaming release dates, premiere or air date
+  checks, "is my show out yet?", or checking which new episodes or watchlist
+  shows are available to watch. Runs nightly via its own scheduled_tasks row.
 cadence: "30 9 * * *"
 # agentModel renewal: no scanner tracks this pin. Re-check it on each new Claude model release and bump it in its own PR.
 agentModel: "claude-haiku-5-5"
@@ -11,7 +16,9 @@ script: "scripts/check-watchlist-precheck.py"
 
 Process steps in order. Do not skip ahead.
 
-Monitors `/workspace/group/watchlist.json` for upcoming shows and notifies when they release.
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
+
+Notify only for an actual release. A renewal, trailer, or season announcement without an air date does not qualify.
 
 Keep verification bounded and in-process. **Never spawn a subagent, and never reach the network with `curl`, `fetch_markdown`, or any page fetch.**
 
@@ -28,7 +35,7 @@ Proceed immediately to Step 2.
 Run the in-container verifier:
 
 ```bash
-python3 /home/node/.claude/skills/tessl__check-watchlist/scripts/verify-release.py
+python3 "${SKILL_MOUNT}check-watchlist/scripts/verify-release.py"
 ```
 
 It resolves a bounded batch of unnotified entries against a structured source under a hard wall-clock budget, stamps `last_checked`/`last_verdict` on the entries it resolved, and prints one JSON line: `results[]` of `{title, verdict, detail, premiere_date, platform, checked}` plus `stats`. Bounds, source, and matching rule: `skills/check-watchlist/scripts/verify-release.py` module docstring.
@@ -86,7 +93,7 @@ Send it via `mcp__nanoclaw__send_message` (standalone, not a reply — this is a
 ```
 
 ```bash
-python3 /home/node/.claude/skills/tessl__check-watchlist/scripts/mark-entry.py \
+python3 "${SKILL_MOUNT}check-watchlist/scripts/mark-entry.py" \
   --input /tmp/check-watchlist-mark.json
 ```
 
@@ -107,7 +114,7 @@ For each title Step 3 classified as cancelled, write the request to `/tmp/check-
 ```
 
 ```bash
-python3 /home/node/.claude/skills/tessl__check-watchlist/scripts/mark-entry.py \
+python3 "${SKILL_MOUNT}check-watchlist/scripts/mark-entry.py" \
   --input /tmp/check-watchlist-mark.json
 ```
 
@@ -115,9 +122,10 @@ Do NOT notify Baruch. On the first non-zero exit, surface the script's `error` v
 
 Finish here. Shows that are not out stay silent and untouched beyond the verifier's own `last_checked` stamp.
 
-## Notes
-- The precheck date-gates the daily fire so this skill only wakes when a tracked show's release window is plausibly due, and rate-limits re-asking about an entry already resolved — see `skills/check-watchlist/scripts/check-watchlist-precheck.py` module docstring for the wake/no-wake contract, lead window, and backoff intervals.
-- Field contract for the entries both scripts read and write: `skills/check-watchlist/state-schema.md`.
-- Only notify for actual releases, not renewals or trailers
-- New season announced without air date = "not yet released"
-- Silence is default; only speak when a show is available
+## References
+
+The precheck controls the lead window and backoff before waking this skill. See the module docstring in `scripts/check-watchlist-precheck.py`. For the fields shared by the verifier and writer, read this file relative to the loaded skill directory:
+
+```text
+state-schema.md
+```

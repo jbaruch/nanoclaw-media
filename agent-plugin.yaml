@@ -1,0 +1,30 @@
+schemaVersion: 1
+name: jbaruch/nanoclaw-media
+version: 0.1.87
+description: Syncs Trakt watch history, recommends shows and audiobooks, checks watchlist releases and digests YouTube comments for NanoClaw.
+source:
+  repository: https://github.com/jbaruch/nanoclaw-media
+  tesslIdentity: jbaruch/nanoclaw-media
+artifacts:
+  rules:
+    - id: skill-script-paths
+      path: rules/skill-script-paths.md
+      activation:
+        mode: paths
+        paths:
+          - skills/**/SKILL.md
+  skills:
+    - id: check-watchlist
+      path: skills/check-watchlist
+    - id: entertainment-sync
+      path: skills/entertainment-sync
+    - id: recommend-books
+      path: skills/recommend-books
+    - id: recommend-shows
+      path: skills/recommend-shows
+    - id: trakt-watch-history
+      path: skills/trakt-watch-history
+    - id: youtube-comment-check
+      path: skills/youtube-comment-check
+    - id: youtube-upload
+      path: skills/youtube-upload

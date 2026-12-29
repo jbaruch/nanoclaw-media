@@ -9,7 +9,9 @@ script: "scripts/precheck-youtube-comment-check.py"
 
 # YouTube Comment Check
 
-**Every step below is mandatory. Execute them in order. Do not skip, reorder, or abbreviate any step.**
+Process steps in order. Do not skip ahead. Complete every step in full.
+
+Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
 
 Run this check silently. Report only if new comments appear or a tool error surfaces.
 
@@ -20,7 +22,7 @@ The fire-time precheck (`scripts/precheck-youtube-comment-check.py`) gates wake-
 The preparation script uses the native YouTube Data API v3 (`YOUTUBE_API_KEY`). Its fetch settings and channel live in `build_fetch_command()`.
 
 ```bash
-python3 /home/node/.claude/skills/tessl__youtube-comment-check/scripts/prepare-youtube-comment-message.py --prepare-delivery --include-empty-watermark
+python3 "${SKILL_MOUNT}youtube-comment-check/scripts/prepare-youtube-comment-message.py" --prepare-delivery --include-empty-watermark
 ```
 
 Stdout (exit 0) is a JSON object with only `fetch_started_at` for no new comments, or a saved batch with `id`, `status`, `resumed`, and `review_candidates`. An acknowledged batch also has a fresh `pass_id`. On non-zero exit, surface stderr and stop. Do not send a digest or run Step 3.
@@ -32,7 +34,7 @@ If Step 1 returned only `fetch_started_at`, do not send. Save that value for Ste
 Use the delivery helper for each command below. Set `$delivery_command` to the named command. Write its input as JSON data to a temporary file and feed it on stdin. Do not interpolate any comment or draft into a shell command.
 
 ```bash
-python3 /home/node/.claude/skills/tessl__youtube-comment-check/scripts/youtube_comment_delivery.py "$delivery_command" < "$delivery_input"
+python3 "${SKILL_MOUNT}youtube-comment-check/scripts/youtube_comment_delivery.py" "$delivery_command" < "$delivery_input"
 ```
 
 - For a `ready` digest, call `begin` with the batch ID. Pass its `args` object unchanged to `mcp__nanoclaw__send_message`. Record the tool outcome immediately with `record`. Pass the saved ID and attempt ID. If the result contains exactly one text block, pass its exact text as `text`. Otherwise leave `text` unset. Copy `isError` as `is_error` when present, and omit `is_error` when the tool omits it. On confirmed delivery, use the returned `pass_id` and `review_candidates` directly. Keep the original `resumed` flag for Step 3.
@@ -61,7 +63,7 @@ Use `status` to find the saved item and `inspect` privately if you need its orig
 Run Step 3 only after Steps 1 and 2 succeed. Set `$fetch_started_at` to the exact value from the successful empty fetch or the successful `finish` of a fresh, acknowledged batch. Do not supply the current time or substitute an earlier batch's value.
 
 ```bash
-python3 /home/node/.claude/skills/tessl__youtube-comment-check/scripts/stamp-cursor.py --fetch-started-at "$fetch_started_at"
+python3 "${SKILL_MOUNT}youtube-comment-check/scripts/stamp-cursor.py" --fetch-started-at "$fetch_started_at"
 ```
 
 The script atomically writes the [success cursor](state-schema.md), keeping completion time for the cadence precheck and fetch start for the next fetch. Stdout has `status: "stamped"`, `last_run`, `fetch_started_at`, and `cursor_path`.

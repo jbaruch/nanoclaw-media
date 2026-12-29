@@ -5,7 +5,7 @@ description: Recommend audiobooks based on Baruch's reading history and preferen
 
 # Audiobook Recommendation Skill
 
-**Every step below is mandatory. Execute them in order. Do not skip, reorder, or abbreviate any step.**
+Process steps in order. Do not skip ahead. Complete every step in full.
 
 ## Input
 
