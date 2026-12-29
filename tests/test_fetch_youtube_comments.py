@@ -140,13 +140,15 @@ class _Handler(BaseHTTPRequestHandler):
 def server(monkeypatch):
     httpd = _CommentServer(("127.0.0.1", 0), _Handler)
     port = httpd.server_address[1]
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
+    thread.start()
     monkeypatch.setenv("YOUTUBE_API_BASE", f"http://127.0.0.1:{port}/youtube/v3")
     monkeypatch.setenv("YOUTUBE_API_KEY", "yt_test")
     try:
         yield httpd
     finally:
         httpd.shutdown()
+        thread.join()
         httpd.server_close()
 
 
@@ -276,21 +278,21 @@ def test_api_error_envelope_exits_1(server, capsys):
 
 def test_videos_list_chunks_over_50_ids(server, capsys):
     recent = FROZEN_NOW - timedelta(hours=1)
-    # 60 distinct videos, one recent comment each → videos.list (50-id cap)
-    # must split into two requests.
-    server.comment_pages = [
-        {"items": [_thread(f"vid{i}", f"User{i}", "nice", recent) for i in range(60)]}
-    ]
-    server.videos_response = {
-        "items": [{"id": f"vid{i}", "snippet": {"title": f"Title {i}"}} for i in range(60)]
-    }
-    module = _load()
-    rc, out = _run(module, capsys)
+    ids = [f"vid{i}" for i in range(51)]
+    server.comment_pages = [{"items": [_thread(vid, "Viewer", "nice", recent) for vid in ids]}]
+    server.videos_response = {"items": [{"id": vid, "snippet": {"title": vid}} for vid in ids]}
+    rc, out = _run(_load(), capsys)
     assert rc == 0, out.err
-    payload = json.loads(out.out.strip())
-    assert payload["comment_count"] == 60
-    assert len(payload["videos"]) == 60
-    assert [e for e, _ in server.requests_seen].count("videos") == 2
+    payload = json.loads(out.out)
+    assert payload["comment_count"] == len(ids)
+    assert {v["id"]: v["title"] for v in payload["videos"]} == {vid: vid for vid in ids}
+    batches = [
+        params["id"][0].split(",")
+        for endpoint, params in server.requests_seen
+        if endpoint == "videos"
+    ]
+    assert sorted(map(len, batches)) == [1, 50]
+    assert sorted(vid for batch in batches for vid in batch) == sorted(ids)
 
 
 def test_api_key_redacted_from_error_body(server, capsys):

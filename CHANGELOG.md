@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.90 — 2026-12-29
+
+- test(ci): audit Media tests and parallelize both Python jobs
+
 ## 0.1.89 — 2026-12-29
 
 - Hand an uncertain YouTube upload to the owner for reconciliation before another attempt.
