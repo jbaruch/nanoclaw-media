@@ -18,7 +18,7 @@ Process steps in order. Do not skip ahead.
 
 Use the directory containing the loaded `SKILL.md` to resolve the commands here and in its references. Set `SKILL_MOUNT` to the absolute parent directory of that skill directory, a trailing slash, and the active skill prefix (`acr__jbaruch__nanoclaw-media__` for ACR, `tessl__` for Tessl, or empty in a source checkout). Report a missing co-installed target.
 
-Notify only for an actual release. A renewal, trailer, or season announcement without an air date does not qualify.
+Send title alerts only for an actual release. Send operational diagnostics once via `mcp__nanoclaw__send_message`, redacting credentials. A renewal, trailer, or season announcement without an air date does not qualify.
 
 Keep verification bounded and in-process. **Never spawn a subagent, and never reach the network with `curl`, `fetch_markdown`, or any page fetch.**
 
@@ -47,11 +47,11 @@ Per verdict:
 - **`unreleased`** — not out yet. Stay silent; the script already recorded the check.
 - **`unknown`** — unresolved. Goes to Step 3. A `premiere_date` on a `platform_mismatch` or `platform_unverified` result is **never** grounds for an alert.
 
-On a non-zero exit or an `{"error": ...}` payload, surface the script's stdout/stderr verbatim via `mcp__nanoclaw__send_message` and finish here.
+On a non-zero exit or an `{"error": ...}` payload, report the diagnostic and finish here.
 
-A `write_skipped` field means the record is at a `schema_version` this skill cannot write. Surface it verbatim, deliver nothing, mark nothing, and finish here.
+A `write_skipped` field means the record is at a `schema_version` this skill cannot write. Report the diagnostic and stop before delivery or marking.
 
-A `write_error` field is a warning, not a failure. Surface it verbatim via `mcp__nanoclaw__send_message` now, then continue.
+A `write_error` field is a warning, not a failure. Report it now and continue.
 
 An empty `results[]` means nothing needed checking. Finish here.
 
@@ -59,7 +59,7 @@ Proceed immediately to Step 3.
 
 ## Step 3 — Resolve unknowns
 
-For each `unknown` result, run **one** `WebSearch` call, at most 3 across the whole run. Report any beyond the third as unresolved; do not silently drop them. Skip results whose `detail` is `title_missing`:
+For each `unknown` result, run **one** `WebSearch` call, at most 3 across the whole run. Skip `title_missing` before counting. List overflow titles as unresolved in `<internal>` output only. Keep them out of Telegram.
 
 ```
 "[title]" release date [current year] [next year] [expected year, if different] streaming
@@ -67,7 +67,7 @@ For each `unknown` result, run **one** `WebSearch` call, at most 3 across the wh
 
 Derive the years from the run date in UTC — never hardcode them.
 
-Use `WebSearch` only. Do not open pages, do not spawn a subagent, do not shell out. Never substitute another tool for it. **If the `WebSearch` tool is not available in this container, skip this step entirely** and treat every `unknown` as not released.
+Use `WebSearch` only. Do not open pages, do not spawn a subagent, do not shell out. Never substitute another tool for it. **If the `WebSearch` tool is not available in this container, treat every `unknown` as not released and proceed to Step 4**.
 
 Classify each searched title:
 - **Released** — the search clearly shows it is out on the platform the entry tracks. Carry it into Step 4.
@@ -99,9 +99,9 @@ python3 "${SKILL_MOUNT}check-watchlist/scripts/mark-entry.py" \
 
 Use the verifier's `premiere_date`, today's UTC date when it is absent. Exit 0 means the mutation landed. Every field the script edits, its matching rule, and its version handling: `skills/check-watchlist/scripts/mark-entry.py` module docstring.
 
-**If the send fails**, rewrite the request with `"action": "clear_stamps"` and no `released`, run the same command, surface the send error verbatim, then continue with the remaining released shows.
+**If the send fails**, rewrite the request with `"action": "clear_stamps"` and no `released`, run the same command, report the send error, then continue with the remaining released shows.
 
-**If either script call exits non-zero**, surface its `error` verbatim along with every title already delivered this run. Send no further shows and finish the skill here.
+**If either script call exits non-zero**, report its `error` along with every title already delivered this run. Send no further shows and finish the skill here.
 
 Once every released show is delivered and recorded, proceed immediately to Step 5.
 
@@ -118,7 +118,7 @@ python3 "${SKILL_MOUNT}check-watchlist/scripts/mark-entry.py" \
   --input /tmp/check-watchlist-mark.json
 ```
 
-Do NOT notify Baruch. On the first non-zero exit, surface the script's `error` verbatim, mark no further titles, and finish the skill there. If Step 3 classified no title as cancelled, do nothing here.
+Keep cancellations silent. On the first non-zero exit, report the script's `error`, mark no further titles, and finish the skill there. If none were cancelled, finish here.
 
 Finish here. Shows that are not out stay silent and untouched beyond the verifier's own `last_checked` stamp.
 

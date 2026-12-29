@@ -31,9 +31,11 @@ Read `/workspace/extra/audiobooks/books (1).json` — a JSON array of audiobook 
 | `story_rating` | Story quality rating (float as string) |
 | `genre` | Hierarchical `"Top:Sub:SubSub"` format, comma-separated for multi-genre |
 
+On missing or invalid library data, report the problem and stop. Otherwise proceed immediately to Step 2.
+
 ## Step 2: Analyze reading patterns
 
-Derive all counts and current state directly from the JSON.
+Use the JSON for library status and counts.
 
 **From "Finished" books — build preference profile:**
 - Favorite authors (by finished count)
@@ -46,17 +48,19 @@ Derive all counts and current state directly from the JSON.
 **Filtering rules — apply before generating recommendations:**
 - `read_status = "Reading"`: skip authors, genres, or styles matching an in-progress book
 - `purchase_date` before 2024 + `read_status = "Unread"`: dominant genres of these books are low priority
-- Genre with multiple abandoned unread titles: exclude entirely
+- Exclude a genre for abandonment only when the available conversation names at least two `Unread` books in it that Baruch explicitly said he gave up. Without explicit evidence keep the genre eligible under this rule.
+
+Proceed immediately to Step 3.
 
 ## Step 3: Check new releases (web search required)
 
-Always search the web for new books from top authors before recommending.
+Apply Step 2 exclusions before ranking even same-author and series suggestions. Always search the web for new books from top authors before recommending.
 
 Derive top authors from the JSON (highest "Finished" count), plus any author Baruch mentions.
 
 For each, search with the current and next calendar year derived from the run date in UTC (never hardcoded years): `"[Author name]" new book [current year] OR [next year] audiobook`
 
-Cross-reference results against the library JSON by `title` and `author`. If already in library, skip. If not in library and fits taste, recommend (flag as "not yet in your library, available on Audible").
+Cross-reference results against the library JSON by `title` and `author`. Consider only new matches absent from the library. Proceed immediately to Step 4.
 
 ## Step 4: Generate recommendations
 
@@ -73,9 +77,11 @@ Cross-reference results against the library JSON by `title` and `author`. If alr
 - Performance-Story delta > 0.3 = notably better narration than story (or vice versa); call out explicitly
 - Tie-break on the dimension Baruch values more
 
+Proceed immediately to Step 5.
+
 ## Step 5: Format response
 
-Keep it tight — 3-5 recommendations max. For each, write a **targeted pitch**, not a summary:
+If nothing qualifies, tell a direct requester or finish silently on scheduled runs. Otherwise aim for 3–5 titles, fewer if necessary. For each, write a **targeted pitch**, not a summary:
 - Connect to something specific Baruch already likes ("Батчер но в Риме", "как Агата Кристи только жестче")
 - Flag relevant facts: series length, finished, narrator quality
 - Include all three ratings when meaningful (e.g., "narration 4.9 / story 4.3 — carried by the narrator")
@@ -88,3 +94,5 @@ Keep it tight — 3-5 recommendations max. For each, write a **targeted pitch**,
 ```
 
 If a recommendation doesn't fit ("уже читал", "не закончена"), pivot immediately to alternatives — don't just say "okay".
+
+Finish here.

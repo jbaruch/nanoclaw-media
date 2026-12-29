@@ -113,8 +113,8 @@ def _all_endpoints(*, shows=None, movies=None, show_ratings=None, movie_ratings=
     }
 
 
-def _run(module, monkeypatch, capsys, tmp_path, *, out_path=None):
-    monkeypatch.setattr("sys.argv", ["trakt-watch-history.py"])
+def _run(module, monkeypatch, capsys, tmp_path, *, out_path=None, args=()):
+    monkeypatch.setattr("sys.argv", ["trakt-watch-history.py", *args])
     monkeypatch.setattr(module, "datetime", _make_frozen_datetime(datetime))
     if out_path is None:
         out_path = tmp_path / "trakt-history.json"
@@ -260,6 +260,27 @@ def test_empty_history_is_a_valid_written_record(
     assert payload["shows"] == []
     assert payload["movies"] == []
     assert payload["stats"] == {"total_shows": 0, "total_movies": 0, "rated": 0}
+
+
+def test_sync_summary_uses_prior_destination_without_changing_history(
+    trakt_watch_history, monkeypatch, capsys, tmp_path
+):
+    destination = tmp_path / "custom.json"
+    for shows, expected in [([], False), ([], True), ([{"show": {"title": "Pilot"}}], False)]:
+        _patch_urlopen(monkeypatch, _all_endpoints(shows=shows))
+        code, out, _, _ = _run(
+            trakt_watch_history,
+            monkeypatch,
+            capsys,
+            tmp_path,
+            out_path=destination,
+            args=("--sync-summary",),
+        )
+        assert code == 0
+        assert json.loads(out) == {"notify_empty": expected}
+        record = json.loads(destination.read_text())
+        assert "notify_empty" not in record
+        assert record["stats"]["total_shows"] == len(shows)
 
 
 def test_request_carries_gateway_headers(trakt_watch_history, monkeypatch, capsys, tmp_path):

@@ -18,7 +18,9 @@ Optional environment:
     (default /workspace/group/trakt-history.json)
 
 On success, writes the record atomically to TRAKT_HISTORY_OUT and also
-prints it to stdout. Output shape:
+prints it to stdout. With --sync-summary, stdout instead returns only
+{"notify_empty": bool} for zero shows replacing a prior file. The saved record stays the same.
+Default output shape:
   {
     "schema_version": 2,
     "shows": [{"title", "year", "trakt_id", "slug", "episodes_watched", "last_watched", "rating"}],
@@ -41,6 +43,7 @@ the same message on stderr, and exits 1 (leaving any existing record untouched) 
 output instead of a stack trace.
 """
 
+import argparse
 import json
 import os
 import sys
@@ -262,6 +265,11 @@ def _write_record(out_path: str, result: dict) -> None:
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Refresh Trakt watch history")
+    parser.add_argument(
+        "--sync-summary", action="store_true", help="Print the weekly alert decision"
+    )
+    args = parser.parse_args()
     out_path = os.environ.get("TRAKT_HISTORY_OUT", DEFAULT_OUTPUT_PATH)
     headers = _build_headers()
 
@@ -345,8 +353,12 @@ def main():
         "fetched_at": datetime.now(UTC).isoformat(),
     }
 
+    notify_empty = args.sync_summary and not shows and os.path.exists(out_path)
     _write_record(out_path, result)
-    print(json.dumps(result, indent=2))
+    if args.sync_summary:
+        print(json.dumps({"notify_empty": notify_empty}))
+    else:
+        print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
