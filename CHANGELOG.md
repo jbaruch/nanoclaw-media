@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.89 — 2026-12-29
+
+- Hand an uncertain YouTube upload to the owner for reconciliation before another attempt.
+
 ## 0.1.88 — 2026-12-29
 
 - Clarify watchlist search limits, weekly sync failure reporting, and book recommendation exclusions.
