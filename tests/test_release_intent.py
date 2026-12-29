@@ -17,11 +17,21 @@ class ReleaseIntentTest(unittest.TestCase):
         self.tessl = self.repo / ".tessl-plugin/plugin.json"
         self.tessl.parent.mkdir()
         self.acr = self.repo / "agent-plugin.yaml"
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        self.env.update(
+            HOME=str(self.repo),
+            XDG_CONFIG_HOME=str(self.repo),
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_ATTR_NOSYSTEM="1",
+            GIT_AUTHOR_DATE="2025-01-01T00:00:00Z",
+            GIT_COMMITTER_DATE="2025-01-01T00:00:00Z",
+        )
         self.git("init", "-q")
         self.commit_versions("1.0.0", "1.0.0")
 
     def git(self, *args):
-        subprocess.run(["git", *args], cwd=self.repo, check=True)
+        subprocess.run(["git", *args], cwd=self.repo, env=self.env, check=True)
 
     def commit_versions(self, tessl, acr):
         self.tessl.write_text(f'{{"version": "{tessl}"}}\n')
@@ -48,7 +58,7 @@ class ReleaseIntentTest(unittest.TestCase):
             check=False,
             cwd=self.repo,
             env=dict(
-                os.environ, BEFORE="HEAD^", SOURCE_COMMIT="HEAD", GITHUB_OUTPUT=str(self.output)
+                self.env, BEFORE="HEAD^", SOURCE_COMMIT="HEAD", GITHUB_OUTPUT=str(self.output)
             ),
             capture_output=True,
             text=True,
@@ -66,7 +76,8 @@ class ReleaseIntentTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_matching_bump_requests_release(self):
-        self.commit_versions("1.0.1", "1.0.1")
+        self.commit_versions("1.0.9", "1.0.9")
+        self.commit_versions("1.0.10", "1.0.10")
         result = self.gate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.output.read_text(), "requested=true\n")
