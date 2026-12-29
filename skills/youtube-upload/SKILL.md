@@ -19,13 +19,8 @@ Gather the local video and JPEG/PNG thumbnail paths, title, description, tags, a
 
 Run `${SKILL_MOUNT}youtube-upload/scripts/upload-youtube-short.py` with Python 3. Pass `--video`, `--thumbnail`, `--title`, `--description`, one `--tag` per tag, and `--publish-at` as an RFC 3339 time with seconds. Pass the owner's values as literal arguments. OneCLI supplies OAuth and handles its existing approvals.
 
-Exit 0 returns JSON with `id`, `privacyStatus`, and `publishAt`. Report the read-back values as the API schedule, not as proof of public release. Exit 2 means the input was rejected. Exit 1 returns an `error` and any known video ID and last observed status. Report those values and stop. Do not rerun the uploader or switch to the Studio upload route after an uncertain or partial upload. Reconcile the OneCLI approval and any existing video in Studio first. Finish here.
+- On exit 0, report the returned `id`, `privacyStatus`, and `publishAt` as the API schedule. The read-back verifies the schedule only. Finish here.
+- On exit 2, report the rejected input and finish here.
+- On exit 1, report the `error`, any known video ID and the last observed status. Ask the owner to check the OneCLI approval and YouTube Studio for that attempt, using the ID when available. Leave any existing receipt in place and finish here.
 
-The upload receipt is stored in the group's persistent workspace. Reuse the
-same video, thumbnail and metadata when checking a prior attempt. If the
-script reports an existing pending upload, reconcile it in Studio. See
-the receipt contract:
-
-```text
-skills/youtube-upload/state-schema.md
-```
+For an uncertain or partial attempt, use the same owner reconciliation even if the uploader returned no ID. Repeating the command with identical files and metadata can start an upload if the receipt is missing. Do not rerun it to check status or start a Studio upload. For a receipt hold, follow the owner confirmation requirement in [the receipt contract](state-schema.md).
