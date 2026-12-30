@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.92 — 2026-12-30
+
+- ci(publish): gate publication on ACR skill lint
+
 ## 0.1.91 — 2026-12-29
 
 - chore(deps): update all non-major dependencies (#118)
