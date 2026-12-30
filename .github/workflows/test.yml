@@ -21,7 +21,7 @@ jobs:
           SOURCE_COMMIT: HEAD
         run: python3 .github/scripts/release-intent.py
 
-      # Review the release and archive checksum together on each ACR upgrade.
+      # Review the ACR release and archive checksum monthly.
       - name: Lint declared skills (ACR v0.25.0)
         run: |
           set -euo pipefail
