@@ -1,6 +1,6 @@
 schemaVersion: 1
 name: jbaruch/nanoclaw-media
-version: 0.1.91
+version: 0.1.92
 description: Syncs Trakt watch history, recommends shows and audiobooks, checks watchlist releases and digests YouTube comments for NanoClaw.
 source:
   repository: https://github.com/jbaruch/nanoclaw-media
